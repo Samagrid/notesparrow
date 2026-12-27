@@ -8,6 +8,9 @@ const OURS = `appProperties has { key='notesparrow' and value='1' } and trashed 
 const properties = { appProperties: { notesparrow: '1' } };
 /** Google wants the pieces of a big upload in multiples of 256 KB. */
 const PIECE = 4 * 1024 * 1024;
+/** On a fast connection the pieces grow to this, so that less time goes on waiting between them. */
+const BIG_PIECE = 16 * 1024 * 1024;
+const FAST_MS = 5000;
 const TRIES = 4;
 
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
@@ -107,8 +110,9 @@ export class GoogleDrive implements Cloud {
       headers: { 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': type, 'X-Upload-Content-Length': String(size) },
     }, async (answer) => answer.headers.get('Location'));
     if (!to) throw new CloudError('other', 'Google Drive did not say where to send the file.');
-    for (let at = 0; ;) {
-      const piece = await read(at, Math.min(size, at + PIECE));
+    for (let at = 0, length = PIECE; ;) {
+      const piece = await read(at, Math.min(size, at + length));
+      const began = Date.now();
       const end = at + piece.length;
       const send = { method: 'PUT', headers: { 'Content-Range': `bytes ${at}-${end - 1}/${size}` }, body: piece as Uint8Array<ArrayBuffer> };
       const next = await this.ask(to, send, async (answer) => (answer.status === 308 ? taken(answer) ?? end : JSON.parse(await answer.text()).id), async () => {
@@ -121,6 +125,7 @@ export class GoogleDrive implements Cloud {
         onProgress?.(1);
         return { id: next, name, size };
       }
+      length = Date.now() - began < FAST_MS ? Math.min(BIG_PIECE, length * 2) : PIECE;
       at = next;
       onProgress?.(at / size);
     }

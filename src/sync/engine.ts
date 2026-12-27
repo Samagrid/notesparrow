@@ -69,6 +69,8 @@ const JOIN_AT = 8;
 const JOIN_LIMIT = 8 * MB;
 const PDF = /^([0-9a-f]{64})\.pdf$/;
 const PIECE = 4 * MB;
+/** Pieces of a PDF asked for at once. One at a time, most of the wait is for answers to begin. */
+const AT_ONCE = 5;
 
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 const newDevice = () => crypto.randomUUID().replaceAll('-', '').slice(0, 16);
@@ -76,7 +78,7 @@ const newDevice = () => crypto.randomUUID().replaceAll('-', '').slice(0, 16);
 export class SyncEngine {
   /** PDFs on their way, with the fraction done. */
   readonly moving = new Map<string, number>();
-  /** PDFs that are not on this device yet. */
+  /** PDFs that are not on this device yet. Those of notes in the trash wait until they are put back. */
   missing = new Set<string>();
   /** PDFs that only this device has so far. */
   unsent = new Set<string>();
@@ -429,18 +431,25 @@ export class SyncEngine {
         // Two devices added the same PDF at the same moment. All of them keep the same one.
         else await this.forget(file);
       }
-      const used = new Set(this.library.items.map((i) => i.file).filter((f) => f !== undefined));
-      const here = new Set<string>();
-      for (const id of used) if (await this.storage.hasFile(id)) here.add(id);
-      this.unsent = new Set([...here].filter((id) => !cloud.has(id)));
-      this.missing = new Set([...used].filter((id) => !here.has(id)));
+      const used = new Set<string>();
+      const needed = new Set<string>();
+      for (const { id, file } of this.library.items) {
+        if (file === undefined) continue;
+        used.add(file);
+        if (!this.library.isTrashed(id)) needed.add(file);
+      }
+      const sizes = new Map<string, number>();
+      for (const id of needed) if (await this.storage.hasFile(id)) sizes.set(id, await this.storage.fileSize(id));
+      this.unsent = new Set([...sizes.keys()].filter((id) => !cloud.has(id)));
+      this.missing = new Set([...needed].filter((id) => !sizes.has(id)));
       this.hooks.moved?.();
       await this.forgetUnused(cloud, used);
 
       const down = [...this.missing].filter((id) => cloud.has(id) && !skip.has(id))
         .sort((a, b) => Number(b === this.first) - Number(a === this.first) || cloud.get(a)!.size - cloud.get(b)!.size)[0];
       // The list that mentions a PDF goes first, so a PDF that nothing mentions is not needed.
-      const up = (await this.storage.toSend(1)).upTo ? undefined : [...this.unsent].find((id) => !skip.has(id));
+      const up = (await this.storage.toSend(1)).upTo ? undefined : [...this.unsent].filter((id) => !skip.has(id))
+        .sort((a, b) => sizes.get(a)! - sizes.get(b)!)[0];
       const id = this.first && this.first === down ? down : up ?? down;
       if (!id) return;
       skip.add(id);
@@ -451,8 +460,7 @@ export class SyncEngine {
       progress(0);
       try {
         if (id === up) {
-          const size = await this.storage.fileSize(id);
-          this.files?.push(await this.cloud.write(`${id}.pdf`, size, (a, b) => this.storage.readFile(id, a, b), progress));
+          this.files?.push(await this.cloud.write(`${id}.pdf`, sizes.get(id)!, (a, b) => this.storage.readFile(id, a, b), progress));
         } else {
           await this.fetch(cloud.get(id)!, id, progress);
           this.hooks.changed?.(this.library.items.filter((i) => i.file === id).map((i) => i.id));
@@ -470,12 +478,20 @@ export class SyncEngine {
   private async fetch(file: CloudFile, id: string, onProgress: (done: number) => void): Promise<void> {
     const { cloud } = this;
     let at = 0;
+    const coming: { size: number; piece: Promise<Uint8Array> }[] = [];
     const stream = () => new ReadableStream<Uint8Array>({
       async pull(out) {
-        if (at >= file.size) return out.close();
-        const piece = await cloud.read(file.id, at, Math.min(file.size, at + PIECE));
-        at += piece.length;
-        if (!piece.length) throw new CloudError('busy', 'The drive sent only a part of a PDF.');
+        for (; coming.length < AT_ONCE && at < file.size; at += PIECE) {
+          const end = Math.min(file.size, at + PIECE);
+          const piece = cloud.read(file.id, at, end);
+          // If an earlier piece fails, nobody waits for this one any more.
+          piece.catch(() => {});
+          coming.push({ size: end - at, piece });
+        }
+        const next = coming.shift();
+        if (!next) return out.close();
+        const piece = await next.piece;
+        if (piece.length !== next.size) throw new CloudError('busy', 'The drive sent only a part of a PDF.');
         out.enqueue(piece);
       },
     }, { highWaterMark: 1 });

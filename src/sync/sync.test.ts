@@ -182,6 +182,66 @@ test('PDFs are sent and fetched once, and go from everywhere when deleted for go
   assert.equal(pdfs().length, 0);
 });
 
+test('a PDF in the trash is not sent or fetched until it is put back, and small PDFs go first', async () => {
+  const { drive, a, b, book } = await pair();
+  const add = async (name: string, size: number, parent = book) => {
+    const bytes = new Uint8Array(size).map((_, i) => name.charCodeAt(0) ^ i ^ (i >> 9));
+    const file = await a.storage.addFile(new Blob([bytes]));
+    return { file, id: await a.library.addNote(parent, name, [{ ...page(), pdf: 1 }], undefined, file) };
+  };
+  const folder = a.library.add({ type: 'folder', name: 'Old', parent: book });
+  const large = await add('large', 300_000);
+  const small = await add('small', 1000);
+  const thrown = await add('thrown', 2000);
+  const inside = await add('inside', 3000, folder);
+  a.library.toTrash(thrown.id);
+  a.library.toTrash(folder);
+  await a.library.settled();
+  await settle([a, b]);
+  const sent = () => drive.listed('ann').flatMap((f) => (f.name.endsWith('.pdf') ? [f.name.slice(0, -4)] : []));
+  assert.deepEqual(sent(), [small.file, large.file]);
+  assert.deepEqual([...b.store.files.keys()], [small.file, large.file]);
+  for (const d of [a, b]) assert.equal(d.engine.missing.size + d.engine.unsent.size, 0);
+
+  // Put back on the device that does not have the file.
+  b.library.restore(thrown.id);
+  a.library.restore(folder);
+  await Promise.all([a.library.settled(), b.library.settled()]);
+  await settle([b, a]);
+  assert.deepEqual(new Set(sent()), new Set([small, large, thrown, inside].map((n) => n.file)));
+  for (const n of [thrown, inside]) assert.deepEqual(b.store.files.get(n.file), a.store.files.get(n.file));
+  await same([a, b]);
+
+  // Moving it to the trash again does not take the file from the drive.
+  a.library.toTrash(thrown.id);
+  await a.library.settled();
+  await settle([a, b]);
+  assert.equal(sent().length, 4);
+});
+
+test('a big PDF arrives whole when pieces of it get lost on the way', async () => {
+  const { drive, a, b, book } = await pair();
+  const big = new Uint8Array(45 * 1024 * 1024 + 7).map((_, i) => i ^ (i >> 11) ^ (i >> 22));
+  const file = await a.storage.addFile(new Blob([big]));
+  await a.library.addNote(book, 'Big', [{ ...page(), pdf: 1 }], undefined, file);
+  await a.library.settled();
+  let asked = 0;
+  drive.fault = (method, path) => ((method === 'PUT' || path.includes('alt=media')) && ++asked % 4 === 2 ? (asked % 8 === 2 ? 'before' : 'after') : null);
+  await a.sync();
+  await b.sync();
+  assert.equal(Buffer.compare(b.store.files.get(file)!, big), 0);
+
+  // When one piece cannot be had at all, the rest is not taken for the whole.
+  await b.storage.removeFile(file);
+  let pieces = 0;
+  drive.fault = (_, path) => (path.includes('alt=media') && ++pieces > 6 ? 'busy' : null);
+  await assert.rejects(b.sync());
+  assert.ok(!b.store.files.has(file));
+  drive.fault = () => null;
+  await b.sync();
+  assert.equal(Buffer.compare(b.store.files.get(file)!, big), 0);
+});
+
 test('a damaged file is noticed, and the rest still arrives', async () => {
   const { drive, a, b, pages } = await pair();
   const s = await a.draw(pages[0]!);
