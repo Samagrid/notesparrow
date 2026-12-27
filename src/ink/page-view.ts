@@ -194,6 +194,13 @@ export class PageView {
     stage.addEventListener('pointercancel', (e) => this.up(e), { signal });
     stage.addEventListener('contextmenu', (e) => e.preventDefault(), { signal });
     stage.addEventListener('wheel', (e) => this.wheel(e), { passive: false, signal });
+    // While typing, the browser scrolls the stage to show the cursor. The pages have to move instead.
+    stage.addEventListener('scroll', () => {
+      const { scrollLeft: x, scrollTop: y } = stage;
+      if (!x && !y) return;
+      stage.scrollTo(0, 0);
+      this.setView({ ...this.view, x: this.view.x - x, y: this.view.y - y });
+    }, { signal });
   }
 
   /** Stop listening and take the pages off the screen. */
