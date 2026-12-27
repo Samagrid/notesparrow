@@ -4,6 +4,7 @@ import type { Storage } from '../storage/storage.ts';
 import { History, USER } from './history.ts';
 import { NoteDoc, type Page } from './note-doc.ts';
 import { PageDoc, type InkChange } from './page-doc.ts';
+import { REMOTE } from './saved-doc.ts';
 import type { InkStroke } from '../ink/stroke.ts';
 
 const INDEX_MS = 1500;
@@ -36,11 +37,11 @@ export class Session {
     this.list = note.pages();
     this.library = library;
     this.storage = storage;
-    this.history.track([note.list]);
+    this.history.track([note.records.made, note.records.edits]);
     this.history.onChange = () => this.tell();
-    note.list.observe(() => {
+    note.records.observe((e) => {
       this.list = note.pages();
-      this.touch();
+      this.touch(e.transaction.origin);
       this.tell();
     });
   }
@@ -59,9 +60,10 @@ export class Session {
     this.listeners.forEach((l) => l());
   }
 
-  private touch(): void {
+  private touch(origin: unknown): void {
     this.changed = true;
-    this.library.touch(this.item);
+    // The device that made a change has noted when.
+    if (origin !== REMOTE) this.library.touch(this.item);
   }
 
   page(id: string): Promise<PageDoc> {
@@ -78,11 +80,11 @@ export class Session {
     const page = await PageDoc.open(id, this.storage);
     this.history.track([page.ink, page.texts], [ySyncPluginKey]);
     page.ink.observe((e) => {
-      this.touch();
+      this.touch(e.transaction.origin);
       if (e.transaction.origin !== USER) this.onInk(id, page.strokes());
     });
-    page.texts.observeDeep((events) => {
-      this.touch();
+    page.texts.observeDeep((events, { origin }) => {
+      this.touch(origin);
       this.toIndex.add(id);
       clearTimeout(this.indexTimer);
       this.indexTimer = setTimeout(() => void this.index(), INDEX_MS);

@@ -17,6 +17,24 @@ export const unsaved = {
   },
 };
 
+/** Marks changes that came from another device, or from another tab. They are saved already. */
+export const REMOTE = Symbol('remote');
+
+/** Called whenever a change made here has been saved. */
+export const onSaved = new Set<() => void>();
+
+const open = new WeakMap<Storage, Map<string, Set<WeakRef<SavedDoc>>>>();
+
+/** Show a change from elsewhere in the documents that are open. */
+export function showRemote(storage: Storage, id: string, changes: Uint8Array[]): void {
+  const refs = open.get(storage)?.get(id);
+  for (const ref of refs ?? []) {
+    const saved = ref.deref();
+    if (!saved) refs!.delete(ref);
+    else saved.doc.transact(() => changes.forEach((c) => Y.applyUpdate(saved.doc, c, REMOTE)), REMOTE);
+  }
+}
+
 /** A Yjs document that saves every change as soon as it is made. */
 export class SavedDoc {
   readonly doc = new Y.Doc();
@@ -33,6 +51,9 @@ export class SavedDoc {
 
   protected async load(): Promise<void> {
     const { doc, id, storage } = this;
+    // Listed before reading, so nothing that arrives in between is missed.
+    const all = open.get(storage) ?? new Map<string, Set<WeakRef<SavedDoc>>>();
+    open.set(storage, all.set(id, (all.get(id) ?? new Set()).add(new WeakRef(this))));
     const saved = await storage.load(id);
     doc.transact(() => {
       for (const change of saved.changes) Y.applyUpdate(doc, change);
@@ -41,7 +62,8 @@ export class SavedDoc {
       // Only saves space and time, so the document can open without it.
       await storage.compact(id, saved.upTo, Y.encodeStateAsUpdate(doc)).catch(console.warn);
     }
-    doc.on('update', (change: Uint8Array) => {
+    doc.on('update', (change: Uint8Array, origin: unknown) => {
+      if (origin === REMOTE) return;
       this.waiting.push(change);
       this.start();
     });
@@ -68,6 +90,7 @@ export class SavedDoc {
       try {
         await this.storage.append(this.id, batch.length > 1 ? Y.mergeUpdates(batch) : batch[0]!);
         unsaved.mark(this.id, false);
+        onSaved.forEach((tell) => tell());
       } catch (error) {
         console.error('Could not save', error);
         this.waiting = [...batch, ...this.waiting];

@@ -27,13 +27,21 @@ pub fn run() {
             store::remove_docs,
             store::add_file_piece,
             store::finish_file,
+            store::has_file,
             store::file_size,
             store::read_file,
             store::remove_file,
             store::set_text,
             store::get_text,
             store::search_text,
-            store::remove_text
+            store::remove_text,
+            store::sync_state,
+            store::begin_sync,
+            store::save_sync,
+            store::end_sync,
+            store::to_send,
+            store::docs_to_send,
+            store::receive
         ])
         .run(tauri::generate_context!())
         .expect("NoteSparrow could not start");
