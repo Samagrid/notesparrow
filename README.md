@@ -2,7 +2,7 @@
 
 An open-source notes app for handwriting and PDFs, on Windows, Android and the web. Made by Samagrid.
 
-> **Status: early development.** There is nothing to download yet. On Windows, Android and in a browser you can keep notebooks and folders, write and type on pages, and add PDFs to write on, search, link to and save again as PDF. Everything is saved on the device first, and can be kept the same on several devices through your own Google Drive. Sync is new and has only been tested against a stand-in for Google Drive so far, so do not rely on it for real notes yet.
+> **Status: early development.** There is nothing to download yet. On Windows, Android and in a browser you can keep notebooks and folders, write and type on pages, and add PDFs to write on, search, link to and save again as PDF. Everything is saved on the device first, and can be kept the same on several devices through your own Google Drive. Sync is new and has only had a first run between one Windows PC and one tablet with the real Google Drive, so keep a copy of notes that matter.
 
 ## What it will do
 
@@ -52,7 +52,7 @@ To try sync without Google, run `npm run fake-drive`, and start the app with `VI
 
 ## How sync works
 
-Everything is in one folder called "NoteSparrow" in the user's Google Drive. Each device adds files with its own changes (`notes-….nsync`) and never touches another device's. Every device reads all of them and merges them with [Yjs](https://github.com/yjs/yjs), which gives the same result in any order. A device joins its own files now and then to keep the folder small. PDFs are stored once each, named after their contents.
+Everything is in one folder called "NoteSparrow" in the user's Google Drive. Each device adds files with its own changes (`notes-….nsync`) and never touches another device's. Every device reads all of them and merges them with [Yjs](https://github.com/yjs/yjs), which gives the same result in any order. A device joins its own files now and then to keep the folder small. PDFs are stored once each, named after their contents. The PDF of a note in the trash is not sent or fetched until the note is put back.
 
 - Ink, text, names and folders changed on two devices at once are all kept. If both rename the same note, one of the names wins.
 - A page that is deleted on one device while another writes on it stays.
