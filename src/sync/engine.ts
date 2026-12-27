@@ -76,7 +76,7 @@ const newDevice = () => crypto.randomUUID().replaceAll('-', '').slice(0, 16);
 export class SyncEngine {
   /** PDFs on their way, with the fraction done. */
   readonly moving = new Map<string, number>();
-  /** PDFs that are not on this device and not in the drive yet either. */
+  /** PDFs that are not on this device yet. */
   missing = new Set<string>();
   /** PDFs that only this device has so far. */
   unsent = new Set<string>();
@@ -453,7 +453,10 @@ export class SyncEngine {
         if (id === up) {
           const size = await this.storage.fileSize(id);
           this.files?.push(await this.cloud.write(`${id}.pdf`, size, (a, b) => this.storage.readFile(id, a, b), progress));
-        } else await this.fetch(cloud.get(id)!, id, progress);
+        } else {
+          await this.fetch(cloud.get(id)!, id, progress);
+          this.hooks.changed?.(this.library.items.filter((i) => i.file === id).map((i) => i.id));
+        }
       } catch (error) {
         if (troubleOf(error) !== 'gone') throw error;
         this.files = this.files?.filter((f) => f.id !== cloud.get(id)?.id) ?? null;

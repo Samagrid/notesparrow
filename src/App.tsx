@@ -1,11 +1,14 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Library } from './library/library.ts';
 import { unsaved } from './pages/saved-doc.ts';
+import { sync } from './sync/sync.ts';
 import { storage } from './storage/index.ts';
+import { missingCovers, redrawCovers } from './ui/covers.ts';
 import { EditorView } from './ui/EditorView.tsx';
 import { say } from './ui/kit.tsx';
 import { LibraryView } from './ui/LibraryView.tsx';
 import { replaceRoute, useRoute } from './ui/router.ts';
+import { useSync } from './ui/sync-ui.tsx';
 
 const watchUnsaved = (tell: () => void) => {
   unsaved.listeners.add(tell);
@@ -17,7 +20,12 @@ export function App() {
   const [problem, setProblem] = useState('');
   useEffect(() => {
     let closed = false;
-    opening ??= Library.open(storage);
+    opening ??= Library.open(storage).then((l) => {
+      sync.onChanged = (changed) => void redrawCovers(l, storage, changed);
+      void sync.start(l, storage).catch((error) => console.error('Sync could not start', error));
+      setTimeout(() => void missingCovers(l).then((some) => redrawCovers(l, storage, some)), 3000);
+      return l;
+    });
     opening.then((l) => { if (!closed) setLibrary(l); }, (error) => {
       console.error(error);
       if (!closed) setProblem(say(error));
@@ -48,6 +56,7 @@ function Open({ library }: { library: Library }) {
   const note = route.at === 'note' && !library.isTrashed(route.id) ? library.get(route.id) : undefined;
   const lost = (route.at === 'note' && !note) || (route.at === 'folder' && library.isTrashed(route.id));
   const wide = innerWidth > 760;
+  const { missing } = useSync();
 
   // Make the words in PDFs findable, once the app has settled.
   useEffect(() => {
@@ -55,7 +64,7 @@ function Open({ library }: { library: Library }) {
       if (library.items.some((i) => i.type === 'pdf')) void import('./pdf/import.ts').then((m) => m.readPdfs(library, storage));
     }, 1500);
     return () => clearTimeout(timer);
-  }, [items]);
+  }, [items, missing.size]);
 
   useEffect(() => {
     // Start in the first notebook when there is room to show it beside the list.

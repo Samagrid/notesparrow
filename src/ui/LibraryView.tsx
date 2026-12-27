@@ -11,6 +11,7 @@ import { ItemIcon, MoveDialog } from './dialogs.tsx';
 import { ConfirmDialog, Menu, NameDialog, say } from './kit.tsx';
 import { go, pathTo, type Route } from './router.ts';
 import { getSettings } from './settings.ts';
+import { pdfState, SyncRow, useSync } from './sync-ui.tsx';
 import { loadCover, onCover } from './thumbs.ts';
 
 type Ask =
@@ -36,6 +37,7 @@ export function LibraryView({ library, items, route }: { library: Library; items
   const [query, setQuery] = useState('');
   const [ask, setAsk] = useState<Ask | null>(null);
   const [notice, setNotice] = useState('');
+  const syncing = useSync();
   const folder = route.at === 'folder' && !library.isTrashed(route.id) ? library.get(route.id) : undefined;
   const searching = query.trim() !== '';
   const close = () => setAsk(null);
@@ -133,7 +135,7 @@ export function LibraryView({ library, items, route }: { library: Library; items
                 <Cover item={n} />
                 <span className="name">{n.name}</span>
               </a>
-              <div className="under"><span className="note">{n.type === 'pdf' ? 'PDF, ' : ''}{when(n.changed)}</span>
+              <div className="under"><span className="note">{pdfState(n, syncing) || `${n.type === 'pdf' ? 'PDF, ' : ''}${when(n.changed)}`}</span>
                 <Menu label={`${n.name} options`} face={<Ellipsis />}>{options(n)}</Menu></div>
             </li>
           ))}
@@ -164,7 +166,10 @@ export function LibraryView({ library, items, route }: { library: Library; items
           </ul>
           <button className="row new" onClick={() => setAsk({ what: 'notebook' })}><Plus />New notebook</button>
         </nav>
-        <a className="row bin" aria-current={route.at === 'trash' && !searching ? 'page' : undefined} href={pathTo({ at: 'trash' })} onClick={() => setQuery('')}><Trash2 />Trash</a>
+        <div>
+          <SyncRow library={library} />
+          <a className="row bin" aria-current={route.at === 'trash' && !searching ? 'page' : undefined} href={pathTo({ at: 'trash' })} onClick={() => setQuery('')}><Trash2 />Trash</a>
+        </div>
       </aside>
       <main className="content"
         onDragOver={(e) => { if (folder && e.dataTransfer.types.includes('Files')) e.preventDefault(); }}

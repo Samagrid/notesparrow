@@ -22,6 +22,7 @@ import { PagesPanel } from './PagesPanel.tsx';
 import { go, pathTo, type Route } from './router.ts';
 import { change, getSettings, useSettings } from './settings.ts';
 import { lineOf, onLines, TextBar, TextBoxes, type Focused } from './TextBoxes.tsx';
+import { PdfOnItsWay, SyncButton, useSync } from './sync-ui.tsx';
 import { drawPage, loadCover, saveCover } from './thumbs.ts';
 import { colorsFor, Swatches, ToolTray } from './ToolTray.tsx';
 
@@ -74,6 +75,8 @@ function OpenNote({ library, item, route, session }: { library: Library; item: I
   const [find, setFind] = useState<string | null>(route.find ?? null);
   const [pdf, setPdf] = useState<PdfPages | null>(null);
   const pdfNow = useRef<PdfPages | null>(null);
+  const [absent, setAbsent] = useState(false);
+  const { missing } = useSync();
   const lastCover = useRef<Promise<unknown>>(Promise.resolve());
   const [notice, setNotice] = useState('');
   const [, relaid] = useReducer((n: number) => n + 1, 0);
@@ -108,10 +111,27 @@ function OpenNote({ library, item, route, session }: { library: Library; item: I
         // Lets a test build be checked for lost pen points over USB.
         ? (readings) => Object.assign(window, { lastStroke: readings }) : undefined,
     });
-    session.onInk = (id, strokes) => v.setStrokes(id, strokes);
+    const late = new Set<string>();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const showLate = () => {
+      if (v.occupied) {
+        timer = setTimeout(showLate, 100);
+        return;
+      }
+      for (const id of late) v.setStrokes(id, session.pages.get(id)!.strokes());
+      late.clear();
+    };
+    session.onInk = (id, strokes, remote) => {
+      if (!remote) return v.setStrokes(id, strokes);
+      // Ink from another device must not disturb the stroke that is being made.
+      late.add(id);
+      clearTimeout(timer);
+      showLate();
+    };
     setView(v);
     return () => {
       session.onInk = () => {};
+      clearTimeout(timer);
       v.destroy();
     };
   }, []);
@@ -168,16 +188,22 @@ function OpenNote({ library, item, route, session }: { library: Library; item: I
   useEffect(() => {
     if (!view) return;
     quiet.needed = () => view.busy;
-    if (!item.file) return;
+    const { file } = item;
+    if (!file) return;
     let closed = false;
-    import('../pdf/pdf-pages.ts').then(({ PdfPages }) => PdfPages.open(item.file!, storage)).then((opened) => {
+    storage.hasFile(file).then(async (here) => {
+      if (closed) return;
+      setAbsent(!here);
+      if (!here) return;
+      const { PdfPages } = await import('../pdf/pdf-pages.ts');
+      const opened = await PdfPages.open(file, storage);
       if (closed) return opened.close();
       opened.onReady = (id) => view.pageReady(id);
       opened.writing = () => view.writing;
       pdfNow.current = opened;
       view.setBacking(opened);
       setPdf(opened);
-    }, (error) => {
+    }).catch((error) => {
       console.error(error);
       if (!closed) setNotice(`The PDF’s pages could not be shown: ${say(error)}`);
     });
@@ -188,7 +214,7 @@ function OpenNote({ library, item, route, session }: { library: Library; item: I
       // The cover may still need it.
       void lastCover.current.finally(() => last?.close());
     };
-  }, [view]);
+  }, [view, item.file && missing.has(item.file)]);
 
   // ------------------------------------------------------------------ text
 
@@ -335,6 +361,7 @@ function OpenNote({ library, item, route, session }: { library: Library; item: I
         </div>
         <ToolTray tool={tool} held={held} onTool={setTool} />
         <div className="right">
+          <SyncButton library={library} />
           <button className="icon" aria-label="Undo" title="Undo" disabled={!history.canUndo} onClick={() => history.undo()}><Undo2 /></button>
           <button className="icon" aria-label="Redo" title="Redo" disabled={!history.canRedo} onClick={() => history.redo()}><Redo2 /></button>
           <button className="icon" aria-label="Find" title="Find" aria-pressed={find !== null} onClick={() => setFind(find === null ? '' : null)}><Search /></button>
@@ -351,7 +378,7 @@ function OpenNote({ library, item, route, session }: { library: Library; item: I
                   {row(Link2, 'Link to a page…', openLink)}
                   {row(Copy, 'Copy link to this page', () => page && copyLink(page))}
                   {row(ClipboardPaste, 'Paste ink', () => { setTool('lasso'); view?.paste(); }, !view?.canPaste)}
-                  {row(FileDown, 'Save as PDF…', () => setDialog('export'))}
+                  {row(FileDown, 'Save as PDF…', () => setDialog('export'), absent)}
                   <label className="row switch"><Hand />Draw with a finger
                     <input type="checkbox" checked={settings.fingerDraws} onChange={(e) => change({ fingerDraws: e.target.checked })} />
                   </label>
@@ -386,6 +413,8 @@ function OpenNote({ library, item, route, session }: { library: Library; item: I
       )}
 
       <main ref={stage} className="stage" aria-label="Pages to write on" />
+
+      {absent && <PdfOnItsWay file={item.file!} />}
 
       {view && createPortal(
         <>

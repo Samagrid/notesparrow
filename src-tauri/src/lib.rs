@@ -1,5 +1,9 @@
 #[cfg(target_os = "android")]
 mod downloads;
+#[cfg(target_os = "android")]
+mod google_android;
+#[cfg(desktop)]
+mod google_desktop;
 mod save;
 mod store;
 
@@ -9,7 +13,9 @@ use tauri::Manager;
 pub fn run() {
     let builder = tauri::Builder::default();
     #[cfg(target_os = "android")]
-    let builder = builder.plugin(downloads::init());
+    let builder = builder.plugin(downloads::init()).plugin(google_android::init());
+    #[cfg(desktop)]
+    let builder = builder.manage(google_desktop::Listening::default());
     builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
@@ -19,6 +25,16 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            #[cfg(target_os = "android")]
+            google_android::google_token,
+            #[cfg(desktop)]
+            google_desktop::start_sign_in,
+            #[cfg(desktop)]
+            google_desktop::finish_sign_in,
+            #[cfg(desktop)]
+            google_desktop::keep_secret,
+            #[cfg(desktop)]
+            google_desktop::read_secret,
             save::choose_place,
             save::save_draft,
             store::load_doc,

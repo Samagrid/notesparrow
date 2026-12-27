@@ -8,6 +8,7 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "test": "node --test \"src/**/*.test.ts\"",
+    "fake-drive": "node src/sync/fake-drive-server.ts",
     "tauri": "tauri"
   },
   "dependencies": {

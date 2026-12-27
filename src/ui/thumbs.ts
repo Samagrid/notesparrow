@@ -81,6 +81,14 @@ export async function saveCover(item: string, canvas: HTMLCanvasElement): Promis
   listeners.get(item)?.forEach((tell) => tell());
 }
 
+export async function coveredItems(): Promise<Set<string>> {
+  const request = (await db()).transaction('covers').objectStore('covers').getAllKeys();
+  return new Promise((done, failed) => {
+    request.onsuccess = () => done(new Set(request.result as string[]));
+    request.onerror = () => failed(request.error);
+  });
+}
+
 export async function loadCover(item: string): Promise<Blob | undefined> {
   const store = (await db()).transaction('covers').objectStore('covers');
   return new Promise((done) => {

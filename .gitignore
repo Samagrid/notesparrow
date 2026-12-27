@@ -2,3 +2,4 @@ node_modules/
 dist/
 .claude/
 PLAN.md
+.env.local

@@ -14,8 +14,8 @@ export class Session {
   readonly history = new History();
   /** Pages that are ready to use. */
   readonly pages = new Map<string, PageDoc>();
-  /** Ink changed in another way than by drawing, for example by undo. */
-  onInk: (page: string, strokes: InkStroke[]) => void = () => {};
+  /** Ink changed in another way than by drawing: by undo, or on another device. */
+  onInk: (page: string, strokes: InkStroke[], remote: boolean) => void = () => {};
   /** Goes up whenever something other than ink changes, so React knows to look again. */
   version = 0;
   /** The pages in order. Kept until the list itself changes. */
@@ -81,7 +81,7 @@ export class Session {
     this.history.track([page.ink, page.texts], [ySyncPluginKey]);
     page.ink.observe((e) => {
       this.touch(e.transaction.origin);
-      if (e.transaction.origin !== USER) this.onInk(id, page.strokes());
+      if (e.transaction.origin !== USER) this.onInk(id, page.strokes(), e.transaction.origin === REMOTE);
     });
     page.texts.observeDeep((events, { origin }) => {
       this.touch(origin);

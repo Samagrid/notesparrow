@@ -15,5 +15,5 @@
     "noEmit": true
   },
   "include": ["src"],
-  "exclude": ["src/**/*.test.ts", "src/sync/test-device.ts"]
+  "exclude": ["src/**/*.test.ts", "src/sync/test-device.ts", "src/sync/fake-drive-server.ts"]
 }

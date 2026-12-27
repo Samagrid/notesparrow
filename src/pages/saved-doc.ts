@@ -20,10 +20,12 @@ export const unsaved = {
 /** Marks changes that came from another device, or from another tab. They are saved already. */
 export const REMOTE = Symbol('remote');
 
-/** Called whenever a change made here has been saved. */
-export const onSaved = new Set<() => void>();
+/** Called whenever a change made here has been saved, with the document's name. */
+export const onSaved = new Set<(id: string) => void>();
 
 const open = new WeakMap<Storage, Map<string, Set<WeakRef<SavedDoc>>>>();
+
+export const isOpen = (storage: Storage, id: string) => [...open.get(storage)?.get(id) ?? []].some((ref) => ref.deref());
 
 /** Show a change from elsewhere in the documents that are open. */
 export function showRemote(storage: Storage, id: string, changes: Uint8Array[]): void {
@@ -90,7 +92,7 @@ export class SavedDoc {
       try {
         await this.storage.append(this.id, batch.length > 1 ? Y.mergeUpdates(batch) : batch[0]!);
         unsaved.mark(this.id, false);
-        onSaved.forEach((tell) => tell());
+        onSaved.forEach((tell) => tell(this.id));
       } catch (error) {
         console.error('Could not save', error);
         this.waiting = [...batch, ...this.waiting];

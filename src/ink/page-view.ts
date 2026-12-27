@@ -257,6 +257,9 @@ export class PageView {
 
   get writing(): boolean { return this.live !== null; }
 
+  /** True from the start of any stroke or drag until shortly after it. */
+  get occupied(): boolean { return this.busy || this.live !== null || this.drag !== null; }
+
   /** Something behind the ink, such as a PDF page, is ready to be drawn. */
   pageReady(id: string): void {
     const slot = this.slot(id);
