@@ -1,0 +1,91 @@
+import { drawInk, drawPaper } from '../ink/draw.ts';
+import { joinBoxes, type Box } from '../ink/geometry.ts';
+import { plainText, type PageDoc } from '../pages/page-doc.ts';
+import { isCanvas, PAPER_GAPS } from '../pages/paper.ts';
+import type { Page } from '../pages/note-doc.ts';
+
+const TEXT = '18px "Atkinson Hyperlegible Next Variable", sans-serif';
+
+/** Draw a small picture of a page. `behind` draws the PDF page, if there is one. */
+export function drawPage(
+  canvas: HTMLCanvasElement, page: Page, doc: PageDoc | undefined, width: number, behind?: CanvasImageSource,
+): void {
+  const strokes = doc?.strokes() ?? [];
+  let area: Box = { x0: 0, y0: 0, x1: page.w, y1: page.h };
+  if (isCanvas(page)) {
+    // An endless page is far too big, so show the part that is used.
+    const used = strokes.length ? joinBoxes(strokes.map((s) => s.box)) : { x0: 0, y0: 0, x1: 0, y1: 0 };
+    const w = Math.max(800, used.x1 - used.x0 + 80);
+    const x0 = Math.max(0, used.x0 - 40);
+    const y0 = Math.max(0, used.y0 - 40);
+    area = { x0, y0, x1: x0 + w, y1: y0 + w * 1.3 };
+  }
+  const k = width / (area.x1 - area.x0);
+  canvas.width = Math.round(width);
+  canvas.height = Math.round((area.y1 - area.y0) * k);
+  const ctx = canvas.getContext('2d', { alpha: false })!;
+  ctx.setTransform(k, 0, 0, k, -area.x0 * k, -area.y0 * k);
+  if (behind) ctx.drawImage(behind, 0, 0, page.w, page.h);
+  else if (page.pdf) {
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, page.w, page.h);
+  } else drawPaper(ctx, page.paper, page, area);
+  drawInk(ctx, strokes, area);
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.fillStyle = '#1b2a4a';
+  ctx.font = TEXT;
+  const line = PAPER_GAPS[page.paper.gap].size;
+  for (const box of doc?.boxes() ?? []) {
+    let y = box.y + line * 0.7;
+    for (const paragraph of plainText(box.body).split('\n')) {
+      let row = '';
+      for (const word of paragraph.split(' ')) {
+        if (row && ctx.measureText(`${row} ${word}`).width > box.w) {
+          ctx.fillText(row, box.x, y);
+          y += line;
+          row = word;
+        } else row = row ? `${row} ${word}` : word;
+      }
+      ctx.fillText(row, box.x, y);
+      y += line;
+    }
+  }
+}
+
+// Pictures of first pages for the library. They can always be made again, so they are kept in the
+// browser's own database on every device, apart from the notes.
+let opened: Promise<IDBDatabase> | null = null;
+const db = () => (opened ??= new Promise((resolve, reject) => {
+  const request = indexedDB.open('notesparrow-pictures', 1);
+  request.onupgradeneeded = () => request.result.createObjectStore('covers');
+  request.onsuccess = () => resolve(request.result);
+  request.onerror = () => reject(request.error);
+}));
+
+const listeners = new Map<string, Set<() => void>>();
+
+export function onCover(item: string, tell: () => void): () => void {
+  const set = listeners.get(item) ?? new Set();
+  listeners.set(item, set.add(tell));
+  return () => set.delete(tell);
+}
+
+export async function saveCover(item: string, canvas: HTMLCanvasElement): Promise<void> {
+  const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/webp', 0.85));
+  const store = (await db()).transaction('covers', 'readwrite').objectStore('covers');
+  await new Promise((done, failed) => {
+    const request = store.put(blob, item);
+    request.onsuccess = done;
+    request.onerror = failed;
+  });
+  listeners.get(item)?.forEach((tell) => tell());
+}
+
+export async function loadCover(item: string): Promise<Blob | undefined> {
+  const store = (await db()).transaction('covers').objectStore('covers');
+  return new Promise((done) => {
+    const request = store.get(item);
+    request.onsuccess = () => done(request.result);
+    request.onerror = () => done(undefined);
+  });
+}
