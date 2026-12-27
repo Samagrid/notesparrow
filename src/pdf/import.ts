@@ -28,7 +28,7 @@ export async function importPdf(
     await cover(pdf, item).catch((error) => console.warn('No cover for this PDF', error));
     return item;
   } catch (error) {
-    if (!library.items.some((i) => i.file === id)) await storage.removeFile(id);
+    if (!library.files().has(id)) await storage.removeFile(id);
     throw whyNot(error, file.name);
   } finally {
     void pdf?.loadingTask.destroy();

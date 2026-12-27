@@ -37,6 +37,8 @@ const RECOVERED = 'recovered';
 /** Every notebook, folder, note and PDF, and which folder each is in. */
 export class Library extends SavedDoc {
   private readonly map = new Records<ItemInfo>(this.doc.getMap('items'), this.doc.getMap('item-edits'));
+  /** The files of pictures, as note/file. They stay listed after a note is gone, when they no longer count. */
+  private readonly pictures = this.doc.getMap<number>('pictures');
   /** Folders that were deleted for good. */
   private readonly deleted = this.doc.getMap<number>('deleted-folders');
   /** Deleted for good on another device, but still taking up space on this one. */
@@ -109,6 +111,26 @@ export class Library extends SavedDoc {
   private under(id: string): Item[] {
     const children = this.items.filter((i) => i.parent === id && i.id !== id);
     return children.flatMap((c) => [c, ...this.under(c.id)]);
+  }
+
+  /** Note that a picture in this note uses a file, so that it is kept and sent to other devices. */
+  addPictureFile(item: string, file: string): void {
+    if (!this.pictures.has(`${item}/${file}`)) this.pictures.set(`${item}/${file}`, 1);
+  }
+
+  /** Every file in use, and the notes and PDFs that need it. */
+  files(): Map<string, { picture: boolean; items: Item[] }> {
+    const files = new Map<string, { picture: boolean; items: Item[] }>();
+    for (const item of this.items) if (item.file) files.set(item.file, { picture: false, items: [...(files.get(item.file)?.items ?? []), item] });
+    for (const key of this.pictures.keys()) {
+      const [id, file] = key.split('/') as [string, string];
+      const item = this.get(id);
+      if (!item) continue;
+      const now = files.get(file) ?? { picture: true, items: [] };
+      now.items.push(item);
+      files.set(file, now);
+    }
+    return files;
   }
 
   add(info: Pick<ItemInfo, 'type' | 'name' | 'parent' | 'color' | 'file'>, id: string = crypto.randomUUID()): string {
@@ -194,9 +216,12 @@ export class Library extends SavedDoc {
     }
     await this.storage.remove(docs);
     for (const i of gone) await this.storage.removeText(i.id);
-    const files = new Set(gone.map((i) => i.file).filter((f) => f !== undefined));
-    for (const i of this.items) if (i.file) files.delete(i.file);
-    for (const file of files) await this.storage.removeFile(file);
+    const files = new Set(gone.flatMap((i) => [
+      ...(i.file ? [i.file] : []),
+      ...[...this.pictures.keys()].filter((k) => k.startsWith(`${i.id}/`)).map((k) => k.slice(i.id.length + 1)),
+    ]));
+    const used = this.files();
+    for (const file of files) if (!used.has(file)) await this.storage.removeFile(file);
   }
 
   // -------------------------------------------------- after other devices' changes

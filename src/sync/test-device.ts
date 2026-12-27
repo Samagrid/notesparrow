@@ -110,7 +110,7 @@ export class Device {
       const drawn = [];
       for (const p of pages) {
         const doc = await PageDoc.open(p.id, this.store);
-        drawn.push({ ...p, ink: doc.strokes().map((s) => s.id).sort(), text: doc.typed(), boxes: doc.boxes().map(({ id, x, y, w }) => [id, x, y, w]).sort() });
+        drawn.push({ ...p, ink: doc.strokes().map((s) => s.id).sort(), text: doc.typed(), boxes: doc.boxes().map(({ id, x, y, w }) => [id, x, y, w]).sort(), pictures: doc.pictures() });
       }
       all.push({ ...item, pages: drawn });
     }

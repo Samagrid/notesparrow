@@ -1,6 +1,6 @@
 import { boxesTouch, type Box, type Size } from './geometry.ts';
 import { strokeWidth, type InkStroke } from './stroke.ts';
-import { PAPER_COLORS, paperLines, type Paper } from '../pages/paper.ts';
+import { paperColors, paperLines, type Paper } from '../pages/paper.ts';
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -78,7 +78,7 @@ export function drawStroke(ctx: Ctx, s: InkStroke): void {
 }
 
 export function drawPaper(ctx: Ctx, paper: Paper, page: Size, area?: Box): void {
-  const { fill, line } = PAPER_COLORS[paper.color];
+  const { fill, line } = paperColors(paper);
   ctx.fillStyle = fill;
   ctx.fillRect(0, 0, page.w, page.h);
   const { lines, dots } = paperLines(paper, page, area);

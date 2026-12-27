@@ -1,7 +1,7 @@
 import type { Box } from '../ink/geometry.ts';
 import { strokeWidth, type InkStroke } from '../ink/stroke.ts';
 import type { Page } from '../pages/note-doc.ts';
-import { PAPER_COLORS, paperLines } from '../pages/paper.ts';
+import { paperColors, paperLines } from '../pages/paper.ts';
 
 // Page content written as PDF drawing commands, in page units with y going down.
 
@@ -39,7 +39,7 @@ export function strokeOps(s: InkStroke, darken: string): string {
 }
 
 export function paperOps(page: Page, area: Box): string {
-  const { fill, line } = PAPER_COLORS[page.paper.color];
+  const { fill, line } = paperColors(page.paper);
   const { lines, dots } = paperLines(page.paper, page, area);
   return [
     `q ${color(fill)} rg ${n(area.x0)} ${n(area.y0)} ${n(area.x1 - area.x0)} ${n(area.y1 - area.y0)} re f`,

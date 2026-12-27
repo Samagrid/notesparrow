@@ -4,6 +4,7 @@ mod downloads;
 mod google_android;
 #[cfg(desktop)]
 mod google_desktop;
+mod links;
 mod save;
 mod store;
 
@@ -13,7 +14,7 @@ use tauri::Manager;
 pub fn run() {
     let builder = tauri::Builder::default();
     #[cfg(target_os = "android")]
-    let builder = builder.plugin(downloads::init()).plugin(google_android::init());
+    let builder = builder.plugin(downloads::init()).plugin(google_android::init()).plugin(links::init());
     #[cfg(desktop)]
     let builder = builder.manage(google_desktop::Listening::default());
     builder
@@ -35,6 +36,7 @@ pub fn run() {
             google_desktop::keep_secret,
             #[cfg(desktop)]
             google_desktop::read_secret,
+            links::open_link,
             save::choose_place,
             save::save_draft,
             store::load_doc,

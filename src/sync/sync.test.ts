@@ -219,6 +219,43 @@ test('a PDF in the trash is not sent or fetched until it is put back, and small 
   assert.equal(sent().length, 4);
 });
 
+test('a picture on a page reaches the other device, and goes once its note is deleted for good', async () => {
+  let time = 1e12;
+  const { drive, a, b, book } = await pair();
+  drive.now = () => time;
+  const file = await a.storage.addFile(new Blob([new Uint8Array(5000).map((_, i) => i * 7)]));
+  const note = await a.library.addNote(book, 'With a picture', [page()]);
+  const copy = await a.library.addNote(book, 'With the same one', [page()]);
+  for (const id of [note, copy]) {
+    a.library.addPictureFile(id, file);
+    const doc = await a.page((await a.note(id)).pages()[0]!.id);
+    doc.addPicture({ x: 1, y: 2, w: 30, h: 40, file });
+    await doc.settled();
+  }
+  await a.library.settled();
+  await settle([a, b]);
+  await same([a, b]);
+  assert.deepEqual(b.store.files.get(file), a.store.files.get(file));
+  const kept = () => drive.listed('ann').filter((f) => f.name.endsWith('.img')).length;
+  assert.equal(kept(), 1);
+
+  const wait = async () => {
+    for (const minutes of [6, 11]) {
+      time += minutes * 60_000;
+      await settle([a, b]);
+    }
+  };
+  // The other note still needs it.
+  await b.library.destroy(note);
+  await settle([b, a]);
+  await wait();
+  assert.deepEqual([a.store.files.size, b.store.files.size, kept()], [1, 1, 1]);
+  await b.library.destroy(copy);
+  await settle([b, a]);
+  await wait();
+  assert.deepEqual([a.store.files.size, b.store.files.size, kept()], [0, 0, 0]);
+});
+
 test('a big PDF arrives whole when pieces of it get lost on the way', async () => {
   const { drive, a, b, book } = await pair();
   const big = new Uint8Array(45 * 1024 * 1024 + 7).map((_, i) => i ^ (i >> 11) ^ (i >> 22));

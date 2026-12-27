@@ -67,7 +67,8 @@ const LIST_AGAIN_MS = 10 * 60_000;
 const UNUSED_MS = 5 * 60_000;
 const JOIN_AT = 8;
 const JOIN_LIMIT = 8 * MB;
-const PDF = /^([0-9a-f]{64})\.pdf$/;
+/** PDFs and pictures. */
+const FILE = /^([0-9a-f]{64})\.(?:pdf|img)$/;
 const PIECE = 4 * MB;
 /** Pieces of a PDF asked for at once. One at a time, most of the wait is for answers to begin. */
 const AT_ONCE = 5;
@@ -416,28 +417,23 @@ export class SyncEngine {
     await this.save(state);
   }
 
-  // ---------------------------------------------------------------- PDF files
+  // ------------------------------------------------------- PDFs and pictures
 
-  /** Send and fetch PDFs, one after another. Call it after run(). */
+  /** Send and fetch PDFs and pictures, one after another. Call it after run(). */
   async moveFiles(): Promise<void> {
     const skip = new Set<string>();
     for (;;) {
       if (!await this.load() || !this.files) return;
       const cloud = new Map<string, CloudFile>();
       for (const file of [...this.files].sort((a, b) => (a.id < b.id ? -1 : 1))) {
-        const id = PDF.exec(file.name)?.[1];
+        const id = FILE.exec(file.name)?.[1];
         if (!id) continue;
         if (!cloud.has(id)) cloud.set(id, file);
         // Two devices added the same PDF at the same moment. All of them keep the same one.
         else await this.forget(file);
       }
-      const used = new Set<string>();
-      const needed = new Set<string>();
-      for (const { id, file } of this.library.items) {
-        if (file === undefined) continue;
-        used.add(file);
-        if (!this.library.isTrashed(id)) needed.add(file);
-      }
+      const used = this.library.files();
+      const needed = new Set([...used].filter(([, { items }]) => items.some((i) => !this.library.isTrashed(i.id))).map(([file]) => file));
       const sizes = new Map<string, number>();
       for (const id of needed) if (await this.storage.hasFile(id)) sizes.set(id, await this.storage.fileSize(id));
       this.unsent = new Set([...sizes.keys()].filter((id) => !cloud.has(id)));
@@ -460,10 +456,10 @@ export class SyncEngine {
       progress(0);
       try {
         if (id === up) {
-          this.files?.push(await this.cloud.write(`${id}.pdf`, sizes.get(id)!, (a, b) => this.storage.readFile(id, a, b), progress));
+          this.files?.push(await this.cloud.write(`${id}.${used.get(id)!.picture ? 'img' : 'pdf'}`, sizes.get(id)!, (a, b) => this.storage.readFile(id, a, b), progress));
         } else {
           await this.fetch(cloud.get(id)!, id, progress);
-          this.hooks.changed?.(this.library.items.filter((i) => i.file === id).map((i) => i.id));
+          this.hooks.changed?.(this.library.files().get(id)?.items.map((i) => i.id) ?? []);
         }
       } catch (error) {
         if (troubleOf(error) !== 'gone') throw error;
@@ -491,18 +487,18 @@ export class SyncEngine {
         const next = coming.shift();
         if (!next) return out.close();
         const piece = await next.piece;
-        if (piece.length !== next.size) throw new CloudError('busy', 'The drive sent only a part of a PDF.');
+        if (piece.length !== next.size) throw new CloudError('busy', 'The drive sent only a part of a file.');
         out.enqueue(piece);
       },
     }, { highWaterMark: 1 });
     const got = await this.storage.addFile({ size: file.size, stream }, onProgress);
     if (got === id) return;
-    if (!this.library.items.some((i) => i.file === got)) await this.storage.removeFile(got);
-    throw new Error('A PDF in the drive is damaged.');
+    if (!this.library.files().has(got)) await this.storage.removeFile(got);
+    throw new Error('A file in the drive is damaged.');
   }
 
-  /** Delete PDFs that belonged to notes that are gone, once that has been so for a while. */
-  private async forgetUnused(cloud: Map<string, CloudFile>, used: Set<string>): Promise<void> {
+  /** Delete files that belonged to notes that are gone, once that has been so for a while. */
+  private async forgetUnused(cloud: Map<string, CloudFile>, used: ReadonlyMap<string, unknown>): Promise<void> {
     for (const [id, file] of cloud) {
       if (used.has(id)) this.unused.delete(id);
       else if (!this.unused.has(id)) this.unused.set(id, this.now());

@@ -16,6 +16,8 @@ export class Session {
   readonly pages = new Map<string, PageDoc>();
   /** Ink changed in another way than by drawing: by undo, or on another device. */
   onInk: (page: string, strokes: InkStroke[], remote: boolean) => void = () => {};
+  /** Pictures on a page were added, moved or removed. */
+  onPictures: (page: string) => void = () => {};
   /** Goes up whenever something other than ink changes, so React knows to look again. */
   version = 0;
   /** The pages in order. Kept until the list itself changes. */
@@ -78,7 +80,7 @@ export class Session {
 
   private async openPage(id: string): Promise<PageDoc> {
     const page = await PageDoc.open(id, this.storage);
-    this.history.track([page.ink, page.texts], [ySyncPluginKey]);
+    this.history.track([page.ink, page.texts, page.pics], [ySyncPluginKey]);
     page.ink.observe((e) => {
       this.touch(e.transaction.origin);
       if (e.transaction.origin !== USER) this.onInk(id, page.strokes(), e.transaction.origin === REMOTE);
@@ -90,6 +92,11 @@ export class Session {
       this.indexTimer = setTimeout(() => void this.index(), INDEX_MS);
       // Typing itself is shown by the text editor.
       if (events.some((e) => e.target === page.texts || e.target.parent === page.texts)) this.tell();
+    });
+    page.pics.observeDeep((_, { origin }) => {
+      this.touch(origin);
+      this.onPictures(id);
+      this.tell();
     });
     this.pages.set(id, page);
     this.tell();

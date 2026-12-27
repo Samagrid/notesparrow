@@ -2,9 +2,9 @@ import {
   boxesTouch, boxOf, cutStroke, emptyBox, eraserHits, fitWidth, growBox, joinBoxes, keepInSight, loopHolds, pinch,
   toWorld, zoomAt, type Box, type Margins, type Point, type Size, type View,
 } from './geometry.ts';
-import { drawInk, drawPaper, drawSegment, drawTail, useInk } from './draw.ts';
+import { drawInk, drawPaper, drawSegment, drawStroke, drawTail, useInk } from './draw.ts';
 import { HeldSheet } from './held-sheet.ts';
-import { neaten } from './shapes.ts';
+import { figure, neaten, type Figure } from './shapes.ts';
 import { addPoint, drawOrder, newStroke, redraw, roundPoint, strokeWidth, type InkStroke, type Pen } from './stroke.ts';
 import type { Page } from '../pages/note-doc.ts';
 import type { InkChange } from '../pages/page-doc.ts';
@@ -30,8 +30,8 @@ const SNAP_STILL = 5; // screen pixels
 const TAP = 8; // screen pixels
 const FLICK_DECAY_MS = 325;
 
-export type Tool = 'pen' | 'shape' | 'eraser' | 'lasso' | 'text';
-type Mode = 'pen' | 'eraser' | 'lasso';
+export type Tool = 'pen' | 'shape' | 'eraser' | 'lasso' | 'text' | 'hand' | 'space';
+type Mode = 'pen' | 'figure' | 'eraser' | 'lasso' | 'space';
 
 export interface Eraser {
   /** Rub out whole strokes, or only the part under the eraser. */
@@ -70,6 +70,10 @@ export interface Host {
   onSelection(box: Box | null): void;
   /** A tap with the text tool, in page units. */
   onTap(page: string, x: number, y: number): void;
+  /** A tap with the lasso where there is no ink, in page units. */
+  onPick(page: string, x: number, y: number): void;
+  /** Move everything below y down by this much, or up if it is negative. */
+  onSpace(page: string, y: number, by: number): void;
   /** The pen's side button or eraser end came into use, or stopped being used. */
   onHeld(held: boolean): void;
   onReadings?(r: Readings): void;
@@ -89,6 +93,7 @@ interface Live {
   stroke: InkStroke;
   snapped: boolean;
   /** In world units. */
+  from: Point;
   last: Point;
   times: number[];
   lags: number[];
@@ -109,6 +114,10 @@ export class PageView {
   pen: Pen = { kind: 'fountain', color: '#1b2a4a', width: 2.6 };
   eraser: Eraser = { whole: true, size: 11 };
   fingerDraws = false;
+  /** What the shape tool draws. Null turns a rough drawing into the shape it looks like. */
+  figure: Figure | null = null;
+  /** Draws the pictures of a page, in page units, under the ink. */
+  pictures: { draw(ctx: CanvasRenderingContext2D, page: string): void } | null = null;
   private backing: Backing | null = null;
   /** True while the user is writing or moving, so that heavy work can wait. */
   busy = false;
@@ -475,6 +484,7 @@ export class PageView {
       } else {
         drawPaper(ctx, slot.page.paper, slot.page, local);
       }
+      this.pictures?.draw(ctx, slot.page.id);
       const marks = this.marks.get(slot.page.id);
       if (marks) {
         ctx.globalCompositeOperation = 'darken';
@@ -615,6 +625,11 @@ export class PageView {
       if (!this.live) this.panning = { id: e.pointerId, ...this.at(e) };
       return;
     }
+    const erases = e.pointerType === 'pen' && (e.buttons & (2 | 32)) !== 0;
+    if (this.tool === 'hand' && !erases) {
+      if (!this.live) this.panning = { id: e.pointerId, ...this.at(e) };
+      return;
+    }
     if (!this.live) this.begin(e);
   }
 
@@ -694,7 +709,9 @@ export class PageView {
     this.trail = [];
     this.gestureStart ??= { time: performance.now(), view: this.view };
     this.tap = this.fingers.size === 1 && this.tool === 'text' ? { id: e.pointerId, ...at } : null;
-    if (this.fingerDraws && this.fingers.size === 1 && this.tool !== 'text') this.begin(e);
+    // Making space is done with a finger too, as nothing else would tell it from moving the page.
+    const draws = this.tool === 'space' || (this.fingerDraws && this.tool !== 'text' && this.tool !== 'hand');
+    if (draws && this.fingers.size === 1) this.begin(e);
     else this.cancelLive(); // a second finger means move, not draw
   }
 
@@ -706,7 +723,9 @@ export class PageView {
       return;
     }
     this.flush();
-    const mode: Mode = eraserHeld || this.tool === 'eraser' ? 'eraser' : this.tool === 'lasso' ? 'lasso' : 'pen';
+    const mode: Mode = eraserHeld || this.tool === 'eraser' ? 'eraser'
+      : this.tool === 'lasso' || this.tool === 'space' ? this.tool
+        : this.tool === 'shape' && this.figure ? 'figure' : 'pen';
     this.showHeld(eraserHeld);
     this.clearSelection();
     const p = this.point(e);
@@ -715,7 +734,7 @@ export class PageView {
     this.resting(false);
     this.live = {
       id: e.pointerId, mode, slot, stroke: newStroke(this.pen), snapped: false,
-      last: p, times: [], lags: [], device: e.pointerType,
+      from: p, last: p, times: [], lags: [], device: e.pointerType,
     };
     this.snapFrom = null;
     this.add([e]);
@@ -829,6 +848,14 @@ export class PageView {
     const live = this.live!;
     const { slot, stroke } = live;
     this.resting(false);
+    if (live.mode === 'figure' || live.mode === 'space') {
+      live.last = this.point(events[events.length - 1]!);
+      if (live.mode === 'figure') {
+        const on = (p: Point): Point => ({ x: p.x - slot.x, y: p.y - slot.y, p: 0.5 });
+        live.stroke = redraw(stroke, figure(this.figure ?? 'line', on(live.from), on(live.last), stroke.width));
+      }
+      return;
+    }
     const ctx = this.dryCtx;
     ctx.save();
     this.usePage(ctx, slot);
@@ -945,6 +972,16 @@ export class PageView {
       stroke.points.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
       ctx.stroke();
       this.temporary = this.inWorld(slot, boxOf(stroke.points, 3 * px));
+    } else if (live.mode === 'space') {
+      const [a, b] = [live.from.y - slot.y, live.last.y - slot.y];
+      ctx.fillStyle = b > a ? '#2c4a8622' : '#b3262e22';
+      ctx.fillRect(0, Math.min(a, b), slot.page.w, Math.abs(b - a));
+      ctx.fillStyle = b > a ? '#2c4a86' : '#b3262e';
+      ctx.fillRect(0, b - 1 / this.view.scale, slot.page.w, 2 / this.view.scale);
+      this.temporary = { x0: slot.x, y0: slot.y + Math.min(a, b) - 3 / this.view.scale, x1: slot.x + slot.page.w, y1: slot.y + Math.max(a, b) + 3 / this.view.scale };
+    } else if (live.mode === 'figure') {
+      drawStroke(ctx, stroke);
+      this.temporary = this.inWorld(slot, stroke.box);
     } else {
       useInk(ctx, stroke);
       drawTail(ctx, stroke);
@@ -991,6 +1028,20 @@ export class PageView {
       return;
     }
     const { slot, stroke } = live;
+    if (live.mode === 'space') {
+      this.hideTemporary();
+      const by = live.last.y - live.from.y;
+      if (Math.abs(by) * this.view.scale > TAP) this.host.onSpace(slot.page.id, live.from.y - slot.y, by);
+      return;
+    }
+    if (live.mode === 'figure') {
+      this.hideTemporary();
+      if (Math.hypot(live.last.x - live.from.x, live.last.y - live.from.y) * this.view.scale < TAP) return;
+      (slot.strokes ??= []).push(stroke);
+      this.repaint(this.inWorld(slot, stroke.box));
+      this.host.change([{ page: slot.page.id, change: { set: [stroke], remove: [] } }]);
+      return;
+    }
     if (stroke.points.length) {
       const ctx = this.dryCtx;
       ctx.save();
@@ -1023,6 +1074,7 @@ export class PageView {
       const at = loop[0]!;
       const near = strokes.findLast((s) => eraserHits(s, at, at, 10 / this.view.scale));
       this.select(slot, near ? [near] : []);
+      if (!near) this.host.onPick(slot.page.id, at.x, at.y);
     } else {
       this.select(slot, strokes.filter((s) => loopHolds(loop, box, s)));
     }

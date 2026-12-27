@@ -18,10 +18,22 @@ export interface TextBox {
   body: Y.XmlFragment;
 }
 
-/** What is on one page: its ink and its typed text. */
+/** A picture on a page, under the ink. */
+export interface Picture {
+  id: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Where its file is kept: see Storage.addFile. */
+  file: string;
+}
+
+/** What is on one page: its ink, its typed text and its pictures. */
 export class PageDoc extends SavedDoc {
   readonly ink = this.doc.getMap<Uint8Array>('ink');
   readonly texts = this.doc.getMap<Y.Map<unknown>>('texts');
+  readonly pics = this.doc.getMap<Y.Map<unknown>>('pics');
 
   static async open(id: string, storage: Storage): Promise<PageDoc> {
     const page = new PageDoc(id, storage);
@@ -66,13 +78,34 @@ export class PageDoc extends SavedDoc {
     this.doc.transact(() => this.texts.delete(id), USER);
   }
 
+  /** From the bottom one to the top one. */
+  pictures(): Picture[] {
+    return [...this.pics].map(([id, p]) => ({ id, ...p.toJSON() } as Picture & { at: number }))
+      .sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
+  }
+
+  addPicture(picture: Omit<Picture, 'id'>): string {
+    const id = crypto.randomUUID();
+    this.doc.transact(() => this.pics.set(id, new Y.Map<unknown>(Object.entries({ ...picture, at: Date.now() }))), USER);
+    return id;
+  }
+
+  setPicture(id: string, change: Partial<Pick<Picture, 'x' | 'y' | 'w' | 'h'>>): void {
+    const picture = this.pics.get(id);
+    if (picture) this.doc.transact(() => Object.entries(change).forEach(([k, v]) => picture.set(k, v)), USER);
+  }
+
+  removePicture(id: string): void {
+    this.doc.transact(() => this.pics.delete(id), USER);
+  }
+
   /** Everything typed on the page, for search. */
   typed(): string {
     return this.boxes().sort((a, b) => a.y - b.y || a.x - b.x).map((b) => plainText(b.body)).join('\n').trim();
   }
 
   get empty(): boolean {
-    return !this.ink.size && !this.texts.size;
+    return !this.ink.size && !this.texts.size && !this.pics.size;
   }
 }
 

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Point } from './geometry.ts';
-import { neaten } from './shapes.ts';
+import { figure, neaten, type Figure } from './shapes.ts';
 
 let seed = 1;
 const shake = (size: number) => {
@@ -54,4 +54,17 @@ test('ovals and circles become smooth', () => {
 test('writing is left alone', () => {
   assert.equal(neaten(hand([[0, 0], [30, 60], [60, 0], [90, 60], [120, 0], [150, 60]], 1)), null);
   assert.equal(neaten(hand([[0, 0], [5, 5]], 0)), null);
+});
+
+test('chosen shapes fill the space between where the pen landed and where it is', () => {
+  const kinds: Figure[] = ['line', 'arrow', 'arrows', 'box', 'ellipse', 'triangle', 'diamond', 'axes'];
+  for (const kind of kinds) {
+    // Drawn towards the top left, which must work as well.
+    const points = figure(kind, { x: 300, y: 260, p: 1 }, { x: 100, y: 60, p: 1 }, 2);
+    const [xs, ys] = [points.map((p) => p.x), points.map((p) => p.y)];
+    const size = [Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)];
+    for (const s of size) assert.ok(Math.abs(s - 200) < 12, `${kind}: ${s}`);
+    assert.ok(points.every((p) => Number.isFinite(p.x + p.y)), kind);
+  }
+  assert.ok(figure('arrow', { x: 5, y: 5, p: 1 }, { x: 5, y: 5, p: 1 }, 2).every((p) => Number.isFinite(p.x + p.y)));
 });

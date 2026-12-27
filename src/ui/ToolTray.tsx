@@ -1,6 +1,7 @@
-import { LassoSelect, Plus, Shapes, Trash2, Type } from 'lucide-react';
+import { Hand, LassoSelect, Plus, Shapes, Trash2, Type } from 'lucide-react';
 import type { CSSProperties } from 'react';
 import type { Tool } from '../ink/page-view.ts';
+import type { Figure } from '../ink/shapes.ts';
 import type { Pen, PenKind } from '../ink/stroke.ts';
 import { Choice, Menu } from './kit.tsx';
 import { change, useSettings } from './settings.ts';
@@ -24,6 +25,7 @@ export const COLOR_NAMES: Record<string, string> = {
   '#1b2a4a': 'Navy', '#000000': 'Black', '#5b6675': 'Grey', '#c2333b': 'Red', '#d9731a': 'Orange',
   '#2f7d4f': 'Green', '#1f6fc4': 'Blue', '#7a45b0': 'Purple', '#ffe169': 'Yellow', '#ffc98a': 'Peach',
   '#ffb3c1': 'Pink', '#c5f0a4': 'Lime', '#a8e6f0': 'Aqua', '#d9c8ff': 'Lilac',
+  '#c25a10': 'Orange', '#8a6a00': 'Gold', '#0f7a80': 'Teal', '#b0357e': 'Magenta',
 };
 const colorName = (c: string) => COLOR_NAMES[c] ?? 'Your colour';
 
@@ -95,24 +97,59 @@ function PenEditor({ pen, only, onChange, onRemove }: {
   );
 }
 
-export function Swatches({ colors, value, onChange }: { colors: string[]; value?: string; onChange: (color: string) => void }) {
+export function Swatches({ colors, value, onChange, fixed }: {
+  colors: string[]; value?: string; onChange: (color: string) => void;
+  /** Only these colours, without one of the user's own. */
+  fixed?: boolean;
+}) {
   return (
     <div className="swatches">
       {colors.map((c) => (
         <button key={c} type="button" className="swatch" style={{ '--c': c } as CSSProperties} aria-label={colorName(c)} title={colorName(c)} aria-pressed={c === value} onClick={() => onChange(c)} />
       ))}
-      <label className={`swatch any ${value && !colors.includes(value) ? 'on' : ''}`} style={value && !colors.includes(value) ? { '--c': value } as CSSProperties : undefined} title="Your own colour">
+      {!fixed && <label className={`swatch any ${value && !colors.includes(value) ? 'on' : ''}`} style={value && !colors.includes(value) ? { '--c': value } as CSSProperties : undefined} title="Your own colour">
         <input type="color" aria-label="Your own colour" value={value ?? '#1b2a4a'} onChange={(e) => onChange(e.target.value)} />
-      </label>
+      </label>}
     </div>
   );
 }
 
 const TOOLS: { id: Tool; name: string; face: typeof Type }[] = [
-  { id: 'shape', name: 'Shapes: draw roughly and it becomes neat', face: Shapes },
-  { id: 'lasso', name: 'Select ink by drawing around it', face: LassoSelect },
+  { id: 'lasso', name: 'Select: draw around ink, or tap a picture', face: LassoSelect },
   { id: 'text', name: 'Type: tap the page to start', face: Type },
+  { id: 'hand', name: 'Move the page', face: Hand },
 ];
+
+const FIGURES: { id: Figure; name: string; path: string }[] = [
+  { id: 'line', name: 'Line', path: 'M4 20 20 4' },
+  { id: 'arrow', name: 'Arrow', path: 'M4 20 20 4M11 4h9v9' },
+  { id: 'arrows', name: 'Two-way arrow', path: 'M4 20 20 4M13 4h7v7M4 13v7h7' },
+  { id: 'box', name: 'Rectangle', path: 'M3 6h18v12H3z' },
+  { id: 'ellipse', name: 'Ellipse', path: 'M3 12a9 7 0 1 0 18 0 9 7 0 1 0-18 0' },
+  { id: 'triangle', name: 'Triangle', path: 'M12 4l9 16H3z' },
+  { id: 'diamond', name: 'Diamond', path: 'M12 3l9 9-9 9-9-9z' },
+  { id: 'axes', name: 'Graph axes', path: 'M5 3v16h16M2 6l3-3 3 3M18 16l3 3-3 3' },
+];
+const FigurePicture = ({ path }: { path: string }) => <svg className="lucide" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={path} /></svg>;
+
+function ShapeTool({ on, onTool }: { on: boolean; onTool: () => void }) {
+  const { shape } = useSettings();
+  const now = FIGURES.find((f) => f.id === shape);
+  const face = now ? <FigurePicture path={now.path} /> : <Shapes />;
+  if (!on) return <button className="icon" aria-label="Shapes" title="Shapes" aria-pressed={false} onClick={onTool}>{face}</button>;
+  return (
+    <Menu align="center" className="icon on" label={`${now?.name ?? 'Shapes'}, chosen. Change it`} face={face}>
+      {(close) => (
+        <>
+          <button className="row" aria-pressed={!now} onClick={() => { change({ shape: null }); close(); }}><Shapes />Draw roughly, made neat</button>
+          {FIGURES.map((f) => (
+            <button key={f.id} className="row" aria-pressed={f.id === shape} onClick={() => { change({ shape: f.id }); close(); }}><FigurePicture path={f.path} />{f.name}</button>
+          ))}
+        </>
+      )}
+    </Menu>
+  );
+}
 
 export function ToolTray({ tool, held, onTool }: { tool: Tool; held: boolean; onTool: (tool: Tool) => void }) {
   const { pens, pen: chosen, eraser } = useSettings();
@@ -161,8 +198,9 @@ export function ToolTray({ tool, held, onTool }: { tool: Tool; held: boolean; on
         <button className={`tool ${active === 'eraser' ? 'on' : ''}`} aria-label="Eraser" title="Eraser" onClick={() => onTool('eraser')}><EraserPicture /></button>
       )}
       <span className="gap" />
+      <ShapeTool on={active === 'shape'} onTool={() => onTool('shape')} />
       {TOOLS.map(({ id, name, face: Face }) => (
-        <button key={id} className="icon" aria-label={name} title={name} aria-pressed={active === id} onClick={() => onTool(active === id ? 'pen' : id)}><Face /></button>
+        <button key={id} className={`icon tool-${id}-button`} aria-label={name} title={name} aria-pressed={active === id} onClick={() => onTool(active === id ? 'pen' : id)}><Face /></button>
       ))}
     </div>
   );

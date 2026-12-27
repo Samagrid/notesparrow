@@ -1,11 +1,12 @@
 import { BlendMode, ParseSpeeds, PDFDocument, StandardFonts, type PDFFont, type PDFPage } from '@cantoo/pdf-lib';
 import { boxesTouch, joinBoxes, type Box } from '../ink/geometry.ts';
-import { PageDoc } from '../pages/page-doc.ts';
+import { PageDoc, type Picture } from '../pages/page-doc.ts';
 import type { Page } from '../pages/note-doc.ts';
 import { isCanvas } from '../pages/paper.ts';
 import type { Session } from '../pages/session.ts';
 import type { Made } from '../storage/save-file.ts';
 import type { Storage } from '../storage/storage.ts';
+import { readPicture } from '../ui/pictures.ts';
 import { lineOf } from '../ui/TextBoxes.tsx';
 import { invert, matrixOp, number, paperOps, strokeOps } from './ink-ops.ts';
 import type { PdfPages } from './pdf-pages.ts';
@@ -49,7 +50,7 @@ export async function makePdf({ name, file, session, pdf, storage, onProgress }:
   const helvetica = async () => (font ??= await out.embedFont(StandardFonts.Helvetica));
   for (const [i, page] of pages.entries()) {
     const doc = session.pages.get(page.id) ?? await PageDoc.open(page.id, storage);
-    if (!page.pdf || !doc.empty) await drawOn(out, added[i]!, page, doc, helvetica, page.pdf && pdf ? await pdf.matrix(page.pdf) : null);
+    if (!page.pdf || !doc.empty) await drawOn(out, added[i]!, page, doc, storage, helvetica, page.pdf && pdf ? await pdf.matrix(page.pdf) : null);
     if (i % 8 === 0) {
       onProgress(0.2 + 0.6 * (i + 1) / pages.length);
       await new Promise((done) => setTimeout(done)); // let the screen keep up
@@ -96,6 +97,7 @@ async function place(bytes: Uint8Array, pages: Page[], numbers: number[], count:
   return { out, added, adding: false };
 }
 
+const pictureBox = (p: Picture): Box => ({ x0: p.x, y0: p.y, x1: p.x + p.w, y1: p.y + p.h });
 const whole = (page: Page): Box => ({ x0: 0, y0: 0, x1: page.w, y1: page.h });
 const paperSize = (_: Page, area: Box): [number, number] => [(area.x1 - area.x0) * POINTS, (area.y1 - area.y0) * POINTS];
 
@@ -105,6 +107,7 @@ async function areaOf(page: Page, session: Session, storage: Storage): Promise<B
   const doc = session.pages.get(page.id) ?? await PageDoc.open(page.id, storage);
   const boxes = [
     ...doc.strokes().map((s) => s.box),
+    ...doc.pictures().map(pictureBox),
     // The height of typed text is not known here, so allow for its lines.
     ...doc.boxes().map((b) => ({ x0: b.x, y0: b.y, x1: b.x + b.w, y1: b.y + 60 + String(b.body).length * 18 * 14 / b.w })),
   ];
@@ -114,7 +117,7 @@ async function areaOf(page: Page, session: Session, storage: Storage): Promise<B
 }
 
 async function drawOn(
-  out: PDFDocument, target: PDFPage, page: Page, doc: PageDoc, helvetica: () => Promise<PDFFont>, toPage: number[] | null,
+  out: PDFDocument, target: PDFPage, page: Page, doc: PageDoc, storage: Storage, helvetica: () => Promise<PDFFont>, toPage: number[] | null,
 ): Promise<void> {
   const { context } = out;
   const { node } = target;
@@ -123,7 +126,7 @@ async function drawOn(
     // Its size was already worked out from the same content.
     const { width, height } = target.getSize();
     const strokes = doc.strokes().map((s) => s.box);
-    const all = [...strokes, ...doc.boxes().map((b) => ({ x0: b.x, y0: b.y, x1: b.x, y1: b.y }))];
+    const all = [...strokes, ...doc.pictures().map(pictureBox), ...doc.boxes().map((b) => ({ x0: b.x, y0: b.y, x1: b.x, y1: b.y }))];
     const used = all.length ? joinBoxes(all) : { x0: 0, y0: 0 };
     const [x0, y0] = [Math.max(0, used.x0 - 40), Math.max(0, used.y0 - 40)];
     area = { x0, y0, x1: x0 + width / POINTS, y1: y0 + height / POINTS };
@@ -132,6 +135,17 @@ async function drawOn(
   const ops = ['q', matrixOp(matrix)];
   node.normalize();
   if (!toPage) ops.push(paperOps(page, area));
+  for (const p of doc.pictures()) {
+    const bytes = await readPicture(storage, p.file);
+    if (!bytes) {
+      // It has not arrived from the other device yet, so leave its frame.
+      ops.push(`q 0.89 0.91 0.93 rg ${number(p.x)} ${number(p.y)} ${number(p.w)} ${number(p.h)} re f Q`);
+      continue;
+    }
+    const image = await (bytes[0] === 0xff ? out.embedJpg(bytes) : out.embedPng(bytes));
+    const name = node.newXObject('NSPicture', image.ref).decodeText();
+    ops.push(`q ${number(p.w)} 0 0 ${number(-p.h)} ${number(p.x)} ${number(p.y + p.h)} cm /${name} Do Q`);
+  }
   const strokes = doc.strokes().filter((s) => boxesTouch(s.box, area));
   let darken = DARKEN;
   if (strokes.some((s) => s.kind === 'highlighter')) {

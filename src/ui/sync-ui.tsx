@@ -17,7 +17,7 @@ function short({ state, at, unsent, missing }: SyncStatus): string {
   switch (state) {
     case 'off': return 'Sync with Google Drive';
     case 'working': return 'Syncing…';
-    case 'done': return unsent.size + missing.size ? 'Syncing PDFs…' : `Synced at ${clock(at)}`;
+    case 'done': return unsent.size + missing.size ? 'Syncing files…' : `Synced at ${clock(at)}`;
     case 'elsewhere': return 'Synced by another tab';
     case 'offline': return 'Offline, not synced';
     case 'sign-in': return 'Sign in again to sync';
@@ -144,11 +144,11 @@ function SyncDialog({ library, onClose }: { library: Library; onClose: () => voi
   );
 }
 
-const count = (n: number) => (n === 1 ? '1 PDF is' : `${n} PDFs are`);
+const count = (n: number) => (n === 1 ? '1 PDF or picture is' : `${n} PDFs and pictures are`);
 
 function Pdfs({ library, status: { moving, missing, unsent } }: { library: Library; status: SyncStatus }) {
   const [now] = moving;
-  const name = now && library.items.find((i) => i.file === now[0])?.name;
+  const name = now && library.files().get(now[0])?.items[0]?.name;
   if (!missing.size && !unsent.size) return null;
   return (
     <div className="pdfs-left">

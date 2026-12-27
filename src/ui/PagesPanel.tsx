@@ -3,7 +3,9 @@ import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from '
 import type { Page } from '../pages/note-doc.ts';
 import type { Session } from '../pages/session.ts';
 import type { Chapter, PdfPages } from '../pdf/pdf-pages.ts';
+import { storage } from '../storage/index.ts';
 import { Menu } from './kit.tsx';
+import { picturesOn } from './pictures.ts';
 import { drawPage } from './thumbs.ts';
 
 const WIDTH = 132;
@@ -16,11 +18,16 @@ const Thumb = memo(function Thumb({ page, session, pdf }: { page: Page; session:
     let shown = false;
     let timer: ReturnType<typeof setTimeout>;
     let picture: HTMLCanvasElement | undefined;
+    let images: Map<string, CanvasImageSource> | undefined;
     let stop = () => {};
-    const draw = () => { if (shown) drawPage(c, page, session.pages.get(page.id), WIDTH * 2, picture); };
+    const draw = async () => {
+      const doc = session.pages.get(page.id);
+      images = doc && await picturesOn(doc, storage);
+      if (shown) drawPage(c, page, doc, WIDTH * 2, picture, images);
+    };
     const later = () => {
       clearTimeout(timer);
-      timer = setTimeout(draw, 700);
+      timer = setTimeout(() => void draw().catch(console.error), 700);
     };
     const watcher = new IntersectionObserver((entries) => {
       shown = entries.at(-1)!.isIntersecting;
@@ -36,10 +43,10 @@ const Thumb = memo(function Thumb({ page, session, pdf }: { page: Page; session:
         stop();
         doc.doc.on('update', later);
         stop = () => doc.doc.off('update', later);
-        draw();
+        await draw();
         if (!page.pdf || !pdf) return;
         picture = await pdf.small(page.pdf, WIDTH * 2);
-        draw();
+        await draw();
       }).catch(console.error);
     }, { rootMargin: '200px' });
     watcher.observe(c);
@@ -49,7 +56,7 @@ const Thumb = memo(function Thumb({ page, session, pdf }: { page: Page; session:
       clearTimeout(timer);
       stop();
     };
-  }, [page.id, page.w, page.h, page.pdf, page.paper.style, page.paper.gap, page.paper.color, pdf]);
+  }, [page.id, page.w, page.h, page.pdf, page.paper.style, page.paper.gap, page.paper.color, page.paper.lines, pdf]);
   return <canvas ref={canvas} style={{ aspectRatio: `${page.w} / ${Math.min(page.h, page.w * 1.42)}` }} />;
 });
 

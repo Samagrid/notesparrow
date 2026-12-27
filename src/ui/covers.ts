@@ -3,6 +3,7 @@ import { NoteDoc } from '../pages/note-doc.ts';
 import { PageDoc } from '../pages/page-doc.ts';
 import { quiet } from '../pdf/quiet.ts';
 import type { Storage } from '../storage/storage.ts';
+import { picturesOn } from './pictures.ts';
 import { coveredItems, drawPage, saveCover } from './thumbs.ts';
 
 const WIDTH = 480;
@@ -39,7 +40,8 @@ async function draw(item: Item, storage: Storage): Promise<void> {
   if (!first) return;
   const page = await PageDoc.open(first.id, storage);
   const canvas = document.createElement('canvas');
-  if (!first.pdf) drawPage(canvas, first, page, WIDTH);
+  const images = await picturesOn(page, storage);
+  if (!first.pdf) drawPage(canvas, first, page, WIDTH, undefined, images);
   else {
     if (!item.file || !await storage.hasFile(item.file)) return;
     const { openStored } = await import('../pdf/open.ts');
@@ -51,7 +53,7 @@ async function draw(item: Item, storage: Storage): Promise<void> {
       behind.width = WIDTH;
       behind.height = Math.ceil(viewport.height);
       await sheet.render({ canvas: behind, viewport }).promise;
-      drawPage(canvas, first, page, WIDTH, behind);
+      drawPage(canvas, first, page, WIDTH, behind, images);
     } finally {
       void pdf.loadingTask.destroy();
     }

@@ -1,20 +1,24 @@
 import { drawInk, drawPaper } from '../ink/draw.ts';
 import { joinBoxes, type Box } from '../ink/geometry.ts';
 import { plainText, type PageDoc } from '../pages/page-doc.ts';
-import { isCanvas, PAPER_GAPS } from '../pages/paper.ts';
+import { gapOf, isCanvas } from '../pages/paper.ts';
 import type { Page } from '../pages/note-doc.ts';
+import { drawPictures } from './pictures.ts';
 
 const TEXT = '18px "Atkinson Hyperlegible Next Variable", sans-serif';
 
 /** Draw a small picture of a page. `behind` draws the PDF page, if there is one. */
 export function drawPage(
   canvas: HTMLCanvasElement, page: Page, doc: PageDoc | undefined, width: number, behind?: CanvasImageSource,
+  images: Map<string, CanvasImageSource> = new Map(),
 ): void {
   const strokes = doc?.strokes() ?? [];
+  const pictures = doc?.pictures() ?? [];
   let area: Box = { x0: 0, y0: 0, x1: page.w, y1: page.h };
   if (isCanvas(page)) {
     // An endless page is far too big, so show the part that is used.
-    const used = strokes.length ? joinBoxes(strokes.map((s) => s.box)) : { x0: 0, y0: 0, x1: 0, y1: 0 };
+    const boxes = [...strokes.map((s) => s.box), ...pictures.map((p) => ({ x0: p.x, y0: p.y, x1: p.x + p.w, y1: p.y + p.h }))];
+    const used = boxes.length ? joinBoxes(boxes) : { x0: 0, y0: 0, x1: 0, y1: 0 };
     const w = Math.max(800, used.x1 - used.x0 + 80);
     const x0 = Math.max(0, used.x0 - 40);
     const y0 = Math.max(0, used.y0 - 40);
@@ -30,11 +34,12 @@ export function drawPage(
     ctx.fillStyle = '#fff';
     ctx.fillRect(0, 0, page.w, page.h);
   } else drawPaper(ctx, page.paper, page, area);
+  drawPictures(ctx, pictures, images);
   drawInk(ctx, strokes, area);
   ctx.globalCompositeOperation = 'source-over';
   ctx.fillStyle = '#1b2a4a';
   ctx.font = TEXT;
-  const line = PAPER_GAPS[page.paper.gap].size;
+  const line = gapOf(page.paper);
   for (const box of doc?.boxes() ?? []) {
     let y = box.y + line * 0.7;
     for (const paragraph of plainText(box.body).split('\n')) {
