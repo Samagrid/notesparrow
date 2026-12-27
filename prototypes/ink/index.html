@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#dfe3e8" />
+    <title>NoteSparrow ink prototype</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <main id="stage" aria-label="Page to write on"></main>
+
+    <div class="bar" role="toolbar" aria-label="Tools">
+      <button id="pen" aria-pressed="true">Pen</button>
+      <button id="eraser" aria-pressed="false">Eraser</button>
+      <span class="rule"></span>
+      <button id="out" aria-label="Zoom out">−</button>
+      <button id="fit" aria-label="Fit page to screen" class="zoom">100%</button>
+      <button id="in" aria-label="Zoom in">+</button>
+      <span class="rule"></span>
+      <button id="test" aria-expanded="false" aria-controls="panel">Test</button>
+    </div>
+
+    <section id="panel" hidden aria-label="Test settings and readings">
+      <p id="warning" hidden>
+        This page is not on a secure connection, so the browser hides some pen points.
+        Use the https address.
+      </p>
+      <label><input type="checkbox" id="latency" /> Low-latency canvas</label>
+      <label><input type="checkbox" id="prediction" /> Predict ahead of the pen</label>
+      <label><input type="checkbox" id="finger" /> Draw with finger</label>
+      <label id="method-row" hidden>Side button
+        <select id="method">
+          <option value="ERASER">Method 1</option>
+          <option value="PLAIN_PEN">Method 2</option>
+          <option value="UNCHANGED">Method 3</option>
+        </select>
+      </label>
+      <h2>Last stroke</h2>
+      <dl id="readings"></dl>
+      <div class="row">
+        <button id="copy">Copy readings</button>
+        <button id="clear">Clear page</button>
+      </div>
+    </section>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
