@@ -1,26 +1,40 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { toBase64 } from './base64.ts';
+import type { Storage } from './storage.ts';
 
 const PIECE = 512 * 1024;
 
-/** Give the user a file. Returns false when they decide not to save it. */
-export async function saveFile(name: string, bytes: Uint8Array): Promise<boolean> {
+/** A new file: `bytes`, or a stored file with `bytes` added at its end. */
+export interface Made {
+  original?: string;
+  bytes: Uint8Array;
+}
+
+/** Writes a file to the place that was chosen for it. */
+export type Save = (made: Made) => Promise<void>;
+
+/**
+ * Ask where to save a file, before it is made. Null when the user decides not to.
+ * See src-tauri/src/save.rs for the reason for this order.
+ */
+export async function choosePlace(name: string, storage: Storage): Promise<Save | null> {
   if (!isTauri()) {
-    const url = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'application/pdf' }));
-    const link = document.createElement('a');
-    Object.assign(link, { href: url, download: name });
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 60_000);
-    return true;
+    return async ({ original, bytes }) => {
+      const parts = original ? [await storage.readFile(original, 0, await storage.fileSize(original)), bytes] : [bytes];
+      const url = URL.createObjectURL(new Blob(parts as Uint8Array<ArrayBuffer>[], { type: 'application/pdf' }));
+      const link = document.createElement('a');
+      Object.assign(link, { href: url, download: name });
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    };
   }
-  const id = await invoke<number | null>('choose_save_file', { name });
-  if (id === null) return false;
-  try {
+  const place = await invoke<number | null>('choose_place', { name });
+  if (place === null) return null;
+  return async ({ original, bytes }) => {
+    const draft = crypto.randomUUID();
     for (let at = 0; at < bytes.length; at += PIECE) {
-      await invoke('write_save_file', { id, piece: toBase64(bytes.subarray(at, at + PIECE)) });
+      await invoke('add_file_piece', { upload: draft, piece: toBase64(bytes.subarray(at, at + PIECE)) });
     }
-  } finally {
-    await invoke('close_save_file', { id });
-  }
-  return true;
+    await invoke('save_draft', { place, original, draft });
+  };
 }

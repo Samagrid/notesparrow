@@ -164,6 +164,28 @@ impl Store {
         Ok(id)
     }
 
+    /// A draft is an upload that is written out for the user instead of being kept.
+    pub fn write_draft(&self, original: Option<&str>, draft: &str, out: &mut impl Write) -> Result<()> {
+        // Both are opened first, so a missing one is noticed before anything is written.
+        let mut parts = vec![];
+        if let Some(id) = original {
+            parts.push(File::open(self.file(id)?).map_err(|_| "This file is missing from this device.")?);
+        }
+        parts.push(File::open(self.upload(draft)?).map_err(text)?);
+        for mut part in parts {
+            std::io::copy(&mut part, out).map_err(text)?;
+        }
+        Ok(())
+    }
+
+    pub fn drop_draft(&self, draft: &str) -> Result<()> {
+        let path = self.upload(draft)?;
+        if path.exists() {
+            fs::remove_file(path).map_err(text)?;
+        }
+        Ok(())
+    }
+
     fn read(&self, id: &str, start: u64, end: u64) -> Result<Vec<u8>> {
         let mut file = File::open(self.file(id)?)
             .map_err(|_| "This file is missing from this device.".to_string())?;
@@ -451,6 +473,28 @@ mod tests {
         assert_eq!(unpack(&store.load("a").unwrap()), (1, vec![vec![1]]));
         drop(store);
         std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_draft_is_written_after_its_original() {
+        let folder = temp("drafts");
+        let store = Store::new(folder.clone());
+        store.add_piece("aa", b"original ").unwrap();
+        let id = store.finish("aa").unwrap();
+        store.add_piece("bb", b"and ").unwrap();
+        store.add_piece("bb", b"ink").unwrap();
+        let written = |original: Option<&str>| {
+            let mut out = vec![];
+            store.write_draft(original, "bb", &mut out).map(|()| out)
+        };
+        assert_eq!(written(Some(&id)).unwrap(), b"original and ink");
+        assert_eq!(written(None).unwrap(), b"and ink");
+        assert!(written(Some(&"0".repeat(64))).is_err());
+        store.drop_draft("bb").unwrap();
+        store.drop_draft("bb").unwrap();
+        assert!(written(Some(&id)).is_err());
+        assert_eq!(store.read(&id, 0, 99).unwrap(), b"original ");
+        fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

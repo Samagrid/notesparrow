@@ -4,6 +4,7 @@ import { PageDoc } from '../pages/page-doc.ts';
 import type { Page } from '../pages/note-doc.ts';
 import { isCanvas } from '../pages/paper.ts';
 import type { Session } from '../pages/session.ts';
+import type { Made } from '../storage/save-file.ts';
 import type { Storage } from '../storage/storage.ts';
 import { lineOf } from '../ui/TextBoxes.tsx';
 import { invert, matrixOp, number, paperOps, strokeOps } from './ink-ops.ts';
@@ -24,7 +25,7 @@ interface Job {
 }
 
 /** Make a PDF of every page, with ink and typed text in place. */
-export async function makePdf({ name, file, session, pdf, storage, onProgress }: Job): Promise<Uint8Array> {
+export async function makePdf({ name, file, session, pdf, storage, onProgress }: Job): Promise<Made> {
   const pages = session.list;
   const numbers = pages.flatMap((p) => (p.pdf ? [p.pdf] : []));
   let out: PDFDocument;
@@ -55,9 +56,11 @@ export async function makePdf({ name, file, session, pdf, storage, onProgress }:
     }
   }
   onProgress(0.8);
-  const bytes = adding ? await out.commit() : await out.save({ addDefaultPage: false, updateFieldAppearances: false });
+  const made = adding
+    ? { original: file, bytes: await out.saveIncremental(out.context.snapshot!) }
+    : { bytes: await out.save({ addDefaultPage: false, updateFieldAppearances: false }) };
   onProgress(1);
-  return bytes;
+  return made;
 }
 
 async function readAll(file: string, storage: Storage): Promise<Uint8Array> {
