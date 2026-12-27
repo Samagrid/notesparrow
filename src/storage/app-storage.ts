@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { toBase64 } from './base64.ts';
+import { pieces } from './pieces.ts';
 import { fold, type Saved, type Storage, type TextRow } from './storage.ts';
 
 const PIECE = 512 * 1024;
@@ -21,10 +22,12 @@ export const appStorage: Storage = {
 
   async addFile(file, onProgress) {
     const upload = crypto.randomUUID();
-    for (let at = 0; at < file.size; at += PIECE) {
-      const piece = new Uint8Array(await file.slice(at, at + PIECE).arrayBuffer());
+    let sent = 0;
+    // Read once from start to end: Android opens the file anew for every slice of it.
+    for await (const piece of pieces(file.stream(), PIECE)) {
       await invoke('add_file_piece', { upload, piece: toBase64(piece) });
-      onProgress?.(Math.min(1, (at + PIECE) / file.size));
+      sent += piece.length;
+      onProgress?.(sent / file.size);
     }
     return invoke<string>('finish_file', { upload });
   },

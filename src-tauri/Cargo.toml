@@ -23,3 +23,7 @@ sha2 = "0.10"
 tauri = { version = "2.13.1", features = [] }
 tauri-plugin-dialog = "2"
 tauri-plugin-fs = "2"
+
+# Adding a big PDF is far too slow in test builds without this.
+[profile.dev.package."*"]
+opt-level = 2

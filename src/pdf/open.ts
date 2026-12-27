@@ -46,18 +46,14 @@ function open(size: number, read: Read): Promise<Pdf> {
   }).promise;
 }
 
-/** Open a PDF that is not in the app yet. */
-export async function openFile(file: File): Promise<Pdf> {
-  try {
-    return await open(file.size, async (start, end) => new Uint8Array(await file.slice(start, end).arrayBuffer()));
-  } catch (error) {
-    const kind = (error as Error).name;
-    if (kind === 'PasswordException') {
-      throw new Error(`“${file.name}” is locked with a password. Save a copy without the password in the app that made it, then add that.`);
-    }
-    if (kind === 'InvalidPDFException') throw new Error(`“${file.name}” is not a PDF, or it is damaged.`);
-    throw error;
+/** Why a PDF could not be opened, in words for the person adding it. */
+export function whyNot(error: unknown, name: string): unknown {
+  const kind = (error as Error).name;
+  if (kind === 'PasswordException') {
+    return new Error(`“${name}” is locked with a password. Save a copy without the password in the app that made it, then add that.`);
   }
+  if (kind === 'InvalidPDFException') return new Error(`“${name}” is not a PDF, or it is damaged.`);
+  return error;
 }
 
 export async function openStored(id: string, storage: Storage): Promise<Pdf> {

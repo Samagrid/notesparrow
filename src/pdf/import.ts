@@ -2,7 +2,7 @@ import type { Library } from '../library/library.ts';
 import { DEFAULT_PAPER, NoteDoc, type PageInfo } from '../pages/note-doc.ts';
 import type { Storage, TextRow } from '../storage/storage.ts';
 import { saveCover } from '../ui/thumbs.ts';
-import { openFile, openStored, UNIT, type Pdf } from './open.ts';
+import { openStored, UNIT, whyNot, type Pdf } from './open.ts';
 import { quiet } from './quiet.ts';
 import { joinRuns } from './words.ts';
 
@@ -13,20 +13,25 @@ const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 export async function importPdf(
   library: Library, storage: Storage, file: File, parent: string, onProgress: (done: number) => void,
 ): Promise<string> {
-  const pdf = await openFile(file);
+  // Copied first: Android is slow to reach into the middle of a file that is still outside the app.
+  const id = await storage.addFile(file, (done) => onProgress(done * 0.8));
+  let pdf: Pdf | undefined;
   try {
+    pdf = await openStored(id, storage);
     const pages: Omit<PageInfo, 'order'>[] = [];
     for (let no = 1; no <= pdf.numPages; no++) {
       const { width, height } = (await pdf.getPage(no)).getViewport({ scale: UNIT });
       pages.push({ w: width, h: height, paper: DEFAULT_PAPER, pdf: no });
-      if (no % 20 === 0) onProgress(no / pdf.numPages * 0.3);
+      if (no % 20 === 0) onProgress(0.8 + no / pdf.numPages * 0.2);
     }
-    const id = await storage.addFile(file, (done) => onProgress(0.3 + done * 0.7));
     const item = await library.addNote(parent, file.name.replace(/\.pdf$/i, ''), pages, undefined, id);
     await cover(pdf, item).catch((error) => console.warn('No cover for this PDF', error));
     return item;
+  } catch (error) {
+    if (!library.items.some((i) => i.file === id)) await storage.removeFile(id);
+    throw whyNot(error, file.name);
   } finally {
-    void pdf.loadingTask.destroy();
+    void pdf?.loadingTask.destroy();
   }
 }
 
