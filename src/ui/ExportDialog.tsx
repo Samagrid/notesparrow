@@ -3,15 +3,16 @@ import type { Item } from '../library/library.ts';
 import type { Session } from '../pages/session.ts';
 import type { PdfPages } from '../pdf/pdf-pages.ts';
 import { storage } from '../storage/index.ts';
-import { choosePlace } from '../storage/save-file.ts';
+import { choosePlace, type Saved } from '../storage/save-file.ts';
 import { Dialog, say } from './kit.tsx';
 
 type Step = 'choosing' | 'making' | 'saving' | 'saved';
 
-/** Asks where to save, then makes the PDF and saves it there. */
+/** Finds out where to save, then makes the PDF and saves it there. */
 export function ExportDialog({ item, session, pdf, onClose }: { item: Item; session: Session; pdf: PdfPages | null; onClose: () => void }) {
   const [step, setStep] = useState<Step>('choosing');
   const [done, setDone] = useState(0);
+  const [saved, setSaved] = useState<Saved | null>(null);
   const [problem, setProblem] = useState('');
   const started = useRef(false);
   const open = useRef(true);
@@ -38,7 +39,7 @@ export function ExportDialog({ item, session, pdf, onClose }: { item: Item; sess
         const made = await makePdf({ name: item.name, file: item.file, session, pdf, storage, onProgress: setDone });
         if (!open.current) return;
         setStep('saving');
-        await save(made);
+        setSaved(await save(made));
         setStep('saved');
       } catch (error) {
         console.error(error);
@@ -52,7 +53,7 @@ export function ExportDialog({ item, session, pdf, onClose }: { item: Item; sess
     <Dialog title="Save as PDF" onClose={onClose}>
       {problem ? <p role="alert">{problem}</p>
         : step === 'choosing' ? <p role="status">Choose where to save “{name}”.</p>
-          : step === 'saved' ? <p role="status">“{name}” is saved, with your ink, highlighter and typed text on its pages.</p>
+          : step === 'saved' ? <p role="status">“{saved?.name || name}” is saved{saved && ` in ${saved.folder}`}, with your ink, highlighter and typed text on its pages.</p>
             : (
               <>
                 <p role="status">{step === 'making' ? `Making “${name}”…` : `Saving “${name}”…`}</p>

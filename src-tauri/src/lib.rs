@@ -1,3 +1,5 @@
+#[cfg(target_os = "android")]
+mod downloads;
 mod save;
 mod store;
 
@@ -5,7 +7,10 @@ use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(downloads::init());
+    builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .manage(save::Chosen::default())

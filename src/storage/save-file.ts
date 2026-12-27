@@ -10,12 +10,18 @@ export interface Made {
   bytes: Uint8Array;
 }
 
+/** Where a file ended up, when the user did not choose it. */
+export interface Saved {
+  name: string;
+  folder: string;
+}
+
 /** Writes a file to the place that was chosen for it. */
-export type Save = (made: Made) => Promise<void>;
+export type Save = (made: Made) => Promise<Saved | null>;
 
 /**
  * Ask where to save a file, before it is made. Null when the user decides not to.
- * See src-tauri/src/save.rs for the reason for this order.
+ * Android does not ask. See src-tauri/src/save.rs for the reasons.
  */
 export async function choosePlace(name: string, storage: Storage): Promise<Save | null> {
   if (!isTauri()) {
@@ -26,6 +32,7 @@ export async function choosePlace(name: string, storage: Storage): Promise<Save 
       Object.assign(link, { href: url, download: name });
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      return null;
     };
   }
   const place = await invoke<number | null>('choose_place', { name });
@@ -35,6 +42,6 @@ export async function choosePlace(name: string, storage: Storage): Promise<Save 
     for (let at = 0; at < bytes.length; at += PIECE) {
       await invoke('add_file_piece', { upload: draft, piece: toBase64(bytes.subarray(at, at + PIECE)) });
     }
-    await invoke('save_draft', { place, original, draft });
+    return invoke<Saved | null>('save_draft', { place, original, draft });
   };
 }
