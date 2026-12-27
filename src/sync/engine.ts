@@ -384,6 +384,8 @@ export class SyncEngine {
     this.drop(state, parts);
     state.mine.push(file);
     await this.save(state);
+    // If this is cut short, clean() removes the rest when they are listed.
+    for (const part of parts) await this.forget(part);
   }
 
   /** Leave out what belongs to notes that were deleted for good. */
@@ -405,8 +407,7 @@ export class SyncEngine {
     const files = this.files!.filter((f) => gone.has(f.name) || (ids.get(f.name) ?? f.id) !== f.id);
     const listed = new Set(files.map((f) => f.id));
     for (const { id } of [...files, ...state.old.filter((o) => !listed.has(o.id))]) {
-      await this.cloud.remove(id);
-      this.files = this.files!.filter((f) => f.id !== id);
+      await this.forget({ id });
     }
     if (!state.old.length) return;
     state.old = [];
@@ -493,7 +494,7 @@ export class SyncEngine {
     }
   }
 
-  private async forget(file: CloudFile): Promise<void> {
+  private async forget(file: { id: string }): Promise<void> {
     await this.cloud.remove(file.id);
     this.files = this.files?.filter((f) => f.id !== file.id) ?? null;
   }
