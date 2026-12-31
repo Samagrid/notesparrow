@@ -399,7 +399,8 @@ mark { background: #ffe5a8; color: var(--ink); border-radius: 2px; }
 .leave-full { position: absolute; z-index: 9; right: max(12px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom)); border: 1px solid #b9c5d6; background: var(--panel); opacity: 0.75; }
 
 .tight { display: none; }
-@media (max-width: 480px) {
+/* A phone, or a tablet held upright: Find and Pages move into the menu to make room. */
+@media (max-width: 480px), (min-width: 861px) and (max-width: 1060px) {
   .roomy { display: none; }
   .tight { display: contents; }
 }
@@ -419,6 +420,7 @@ mark { background: #ffe5a8; color: var(--ink); border-radius: 2px; }
 .tag-groups h3 { display: flex; align-items: center; gap: 8px; padding: 14px 14px 4px; font-size: 16px; }
 .find-panel .tag-groups ol { overflow: visible; padding: 0 6px; }
 .tag-groups .done .snippet { text-decoration: line-through; }
+.tag-groups .note { display: block; margin: 0; font-size: 14px; }
 
 .corner { position: absolute; z-index: 7; right: max(12px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom)); display: flex; align-items: center; border: 1px solid #b9c5d6; border-radius: 10px; background: var(--panel); font-variant-numeric: tabular-nums; font-size: 15px; }
 .corner button { min-height: 42px; }
@@ -447,6 +449,7 @@ mark { background: #ffe5a8; color: var(--ink); border-radius: 2px; }
 /* ---------------------------------------------------------- small screens */
 
 @media (max-width: 1060px) {
+  .top-bar { grid-template-columns: minmax(0, 1fr) auto auto; }
   .title input { max-width: 220px; }
   .tray .gap { width: 2px; }
 }
