@@ -1,0 +1,37 @@
+NOTESPARROW LOGO KIT
+
+1 Logo       Full logo and bird on its own, as SVG and transparent PNG
+             main = light backgrounds   on-dark = dark backgrounds
+             black and white = one-colour printing
+2 App icons  app-icon-1024.png         master icon with rounded corners
+             app-icon-square-1024.png  master icon, square
+             windows-icon.ico          Windows, 16 to 256 pixels
+             Android                   adaptive icon layers and Play Store icon
+3 Website    favicon, touch icon, 192 and 512 icons, share image, logo SVGs
+4 Social     profile picture and GitHub social preview
+5 Font       Fredoka: five files to install, plus one web file with its CSS
+
+TAURI
+  This command makes the app icons from one picture. Run it in the project and
+  use the real path to the file:
+  npm run tauri icon path/to/app-icon-1024.png
+  Then replace the small Windows icon it makes with windows-icon.ico from this
+  kit. Its small sizes have a thicker line, so they are easier to see.
+
+COLOURS
+  Ink      #17102B
+  Apricot  #FFB169
+  White    #FFFFFF
+
+FONT
+  The name is set in Fredoka Medium. In the logo files it is already turned into
+  shapes, so you only need the font for other text.
+  Computer:  install the files in "5 Font Fredoka/Install on your computer".
+  Website or app:  keep fredoka.css and Fredoka-variable.woff2 together, and
+             load fredoka.css.
+  Licence:   free under the SIL Open Font License, including commercial use and
+             public repositories. Keep OFL.txt with the font files.
+  Limits:    no rupee sign, no Hindi, and some letters are missing for Polish,
+             Czech, Turkish, Hungarian and Romanian. Use it for the brand and
+             short English titles, not for people's notes or menus in every
+             language.

@@ -28,7 +28,7 @@ export async function importPdf(
     await cover(pdf, item).catch((error) => console.warn('No cover for this PDF', error));
     return item;
   } catch (error) {
-    if (!library.items.some((i) => i.file === id)) await storage.removeFile(id);
+    if (!library.files().has(id)) await storage.removeFile(id);
     throw whyNot(error, file.name);
   } finally {
     void pdf?.loadingTask.destroy();
@@ -67,6 +67,10 @@ export async function readPdfs(library: Library, storage: Storage): Promise<void
       const done = known();
       const item = library.items.find((i) => i.type === 'pdf' && i.file && !done.includes(i.id) && !failed.has(i.id));
       if (!item) return;
+      if (!await storage.hasFile(item.file!)) {
+        failed.add(item.id); // still on its way from another device
+        continue;
+      }
       try {
         await readOne(item.id, item.file!, library, storage);
         const listed = new Set(library.items.map((i) => i.id));

@@ -31,6 +31,7 @@ export const appStorage: Storage = {
     }
     return invoke<string>('finish_file', { upload });
   },
+  hasFile: (id) => invoke<boolean>('has_file', { id }),
   fileSize: (id) => invoke<number>('file_size', { id }),
   async readFile(id, start, end) {
     return new Uint8Array(await invoke<ArrayBuffer>('read_file', { id, start, end }));
@@ -41,6 +42,21 @@ export const appStorage: Storage = {
   getText: (item) => invoke<TextRow[]>('get_text', { item }),
   searchText: (words, limit) => invoke<TextRow[]>('search_text', { words, limit }),
   removeText: (item) => invoke('remove_text', { item }),
+
+  syncState: () => invoke<string | null>('sync_state'),
+  beginSync: (state) => invoke('begin_sync', { state }),
+  saveSync: (state, sentUpTo = 0) => invoke('save_sync', { state, sentUpTo }),
+  endSync: () => invoke('end_sync'),
+  async toSend(limit) {
+    const { changes, upTo } = unpack(await invoke<ArrayBuffer>('to_send', { limit }));
+    return {
+      upTo,
+      // Each document's name comes just before its change.
+      changes: changes.flatMap((change, i) => (i % 2 ? [{ doc: new TextDecoder().decode(changes[i - 1]), change }] : [])),
+    };
+  },
+  docsToSend: () => invoke<string[]>('docs_to_send'),
+  receive: (changes, state) => invoke('receive', { changes: changes.map((c) => [c.doc, toBase64(c.change)]), state }),
 };
 
 /** The last change's number, then each change as its length and its bytes. */

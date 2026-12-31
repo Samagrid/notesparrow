@@ -1,6 +1,7 @@
 import type { Storage } from '../storage/storage.ts';
 import { USER } from './history.ts';
 import { PAGE_SIZES, type PageSize, type Paper } from './paper.ts';
+import { Records } from './records.ts';
 import { SavedDoc } from './saved-doc.ts';
 
 export interface PageInfo {
@@ -11,6 +12,8 @@ export interface PageInfo {
   paper: Paper;
   /** The PDF page behind this one, counted from 1. */
   pdf?: number;
+  /** Deleted. It stays listed, so that writing on it elsewhere can bring it back. */
+  removed?: boolean;
 }
 export type Page = PageInfo & { id: string };
 
@@ -18,7 +21,7 @@ export const DEFAULT_PAPER: Paper = { style: 'ruled', color: 'white', gap: 'medi
 
 /** The list of pages in a note or PDF. What is on them is in a PageDoc each. */
 export class NoteDoc extends SavedDoc {
-  readonly list = this.doc.getMap<PageInfo>('pages');
+  readonly records = new Records<PageInfo>(this.doc.getMap('pages'), this.doc.getMap('page-edits'));
 
   static async open(item: string, storage: Storage): Promise<NoteDoc> {
     const note = new NoteDoc(NoteDoc.key(item), storage);
@@ -29,7 +32,7 @@ export class NoteDoc extends SavedDoc {
   static key = (item: string) => `note:${item}`;
 
   pages(): Page[] {
-    return [...this.list].map(([id, page]) => ({ ...page, id }))
+    return [...this.records.all()].filter(([, page]) => !page.removed).map(([id, page]) => ({ ...page, id }))
       .sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : 1));
   }
 
@@ -40,13 +43,18 @@ export class NoteDoc extends SavedDoc {
     const from = all[at]?.order ?? 0;
     const step = all[at + 1] ? (all[at + 1]!.order - from) / (pages.length + 1) : 1;
     this.doc.transact(() => {
-      pages.forEach((page, i) => this.list.set(ids[i]!, { ...page, order: from + step * (i + 1) }));
+      pages.forEach((page, i) => this.records.add(ids[i]!, { ...page, order: from + step * (i + 1) }));
     }, USER);
     return ids;
   }
 
   remove(id: string): void {
-    this.doc.transact(() => this.list.delete(id), USER);
+    this.set([id], { removed: true });
+  }
+
+  /** Bring back a deleted page that has been written on since. */
+  revive(id: string): void {
+    this.records.set(id, { removed: undefined });
   }
 
   /** Move a page up (-1) or down (1). */
@@ -61,10 +69,7 @@ export class NoteDoc extends SavedDoc {
 
   set(ids: string[], change: Partial<PageInfo>): void {
     this.doc.transact(() => {
-      for (const id of ids) {
-        const page = this.list.get(id);
-        if (page) this.list.set(id, { ...page, ...change });
-      }
+      for (const id of ids) this.records.set(id, change);
     }, USER);
   }
 }

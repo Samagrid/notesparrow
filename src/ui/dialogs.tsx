@@ -2,10 +2,16 @@ import { FileText, Folder, NotebookText, StickyNote } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { Item, Library } from '../library/library.ts';
 import { NoteDoc, type Page } from '../pages/note-doc.ts';
-import { PAGE_SIZES, PAPER_COLORS, PAPER_GAPS, PAPER_STYLES, type PageSize, type Paper } from '../pages/paper.ts';
+import {
+  LINE_COLORS, PAGE_SIZES, PAPER_COLORS, PAPER_GAPS, PAPER_STYLES, paperColors, type LineColor, type PageSize, type Paper,
+  type PaperColor, type PaperGap,
+} from '../pages/paper.ts';
+import { templates, type Template } from '../pages/templates.ts';
 import { storage } from '../storage/index.ts';
 import { drawPaper } from '../ink/draw.ts';
+import { dateNow } from './InsertMenu.tsx';
 import { Choice, Dialog } from './kit.tsx';
+import { webAddress } from './outside.ts';
 import { pathTo } from './router.ts';
 
 export function ItemIcon({ item }: { item: Item }) {
@@ -57,6 +63,8 @@ function PaperPicture({ paper }: { paper: Paper }) {
   );
 }
 
+const PaperDot = ({ fill }: { fill: string }) => <span className="paper-dot" style={{ background: fill }} />;
+
 export function PaperDialog({ paper: start, size: startSize, only, onDone, onClose }: {
   paper: Paper; size: PageSize; only: boolean;
   onDone: (paper: Paper, size: PageSize, all: boolean) => void; onClose: () => void;
@@ -72,9 +80,18 @@ export function PaperDialog({ paper: start, size: startSize, only, onDone, onClo
       <Choice label="Style" value={paper.style} onChange={(style) => setPaper({ ...paper, style })}
         options={PAPER_STYLES.map((s) => ({ ...s, face: <PaperPicture paper={{ ...paper, style: s.id }} /> }))} />
       <Choice label="Line spacing" value={paper.gap} onChange={(gap) => setPaper({ ...paper, gap })}
-        options={(['narrow', 'medium', 'wide'] as const).map((id) => ({ id, name: PAPER_GAPS[id].name }))} />
+        options={(Object.keys(PAPER_GAPS) as PaperGap[]).map((id) => ({ id, name: PAPER_GAPS[id].name }))} />
       <Choice label="Colour" value={paper.color} onChange={(color) => setPaper({ ...paper, color })}
-        options={(['white', 'cream', 'blue'] as const).map((id) => ({ id, name: PAPER_COLORS[id].name }))} />
+        options={(Object.keys(PAPER_COLORS) as PaperColor[]).map((id) => ({ id, name: PAPER_COLORS[id].name, face: <PaperDot fill={PAPER_COLORS[id].fill} /> }))} />
+      {paper.style !== 'blank' && (
+        <Choice label="Lines" value={paper.lines ?? 'auto'} onChange={(lines) => {
+          const { lines: _, ...rest } = paper;
+          setPaper(lines === 'auto' ? rest : { ...rest, lines });
+        }} options={[
+          { id: 'auto' as LineColor | 'auto', name: 'Usual', face: <PaperDot fill={paperColors({ ...paper, lines: undefined }).line} /> },
+          ...(Object.keys(LINE_COLORS) as LineColor[]).map((id) => ({ id, name: LINE_COLORS[id].name, face: <PaperDot fill={LINE_COLORS[id].line} /> })),
+        ]} />
+      )}
       <Choice label="Size" value={size} onChange={setSize}
         options={(Object.keys(PAGE_SIZES) as PageSize[]).map((id) => ({ id, name: PAGE_SIZES[id].name }))} />
       <div className="actions">
@@ -151,6 +168,55 @@ export function LinkDialog({ library, onPick, onClose }: {
           </div>
         </>
       )}
+    </Dialog>
+  );
+}
+
+export function WebLinkDialog({ start, onDone, onClose }: {
+  /** `text` is missing when the words are already there. */
+  start: { address: string; text?: string }; onDone: (address: string | null, text: string) => void; onClose: () => void;
+}) {
+  const [address, setAddress] = useState(start.address);
+  const [text, setText] = useState(start.text ?? '');
+  const whole = webAddress(address);
+  return (
+    <Dialog title="Web link" onClose={onClose}>
+      <form onSubmit={(e) => {
+        e.preventDefault();
+        if (!whole) return;
+        onDone(whole, text.trim() || address.trim());
+        onClose();
+      }}>
+        <label className="field">Web or email address
+          <input autoFocus inputMode="url" autoCapitalize="off" autoCorrect="off" value={address} placeholder="example.com" onFocus={(e) => e.target.select()} onChange={(e) => setAddress(e.target.value)} />
+        </label>
+        {start.text !== undefined && (
+          <label className="field">Words to show
+            <input value={text} placeholder={address} onChange={(e) => setText(e.target.value)} />
+          </label>
+        )}
+        <div className="actions">
+          {start.address && <button type="button" className="aside" onClick={() => { onDone(null, ''); onClose(); }}>Remove link</button>}
+          <button type="button" onClick={onClose}>Cancel</button>
+          <button className="main" disabled={!whole}>{start.address ? 'Change link' : 'Add link'}</button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+export function TemplateDialog({ onPick, onClose }: { onPick: (template: Template) => void; onClose: () => void }) {
+  return (
+    <Dialog title="Page from a template" onClose={onClose}>
+      <div className="list tall">
+        {templates(dateNow()).map((t) => (
+          <button key={t.id} className="row template" onClick={() => { onPick(t); onClose(); }}>
+            <PaperPicture paper={t.paper} />
+            <span><b>{t.name}</b><span className="note">{t.about}</span></span>
+          </button>
+        ))}
+      </div>
+      <div className="actions"><button onClick={onClose}>Cancel</button></div>
     </Dialog>
   );
 }

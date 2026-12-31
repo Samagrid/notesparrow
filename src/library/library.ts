@@ -1,5 +1,6 @@
 import { DEFAULT_PAPER, NoteDoc, newPage, type PageInfo } from '../pages/note-doc.ts';
-import { SavedDoc } from '../pages/saved-doc.ts';
+import { Records } from '../pages/records.ts';
+import { REMOTE, SavedDoc } from '../pages/saved-doc.ts';
 import type { Storage } from '../storage/storage.ts';
 
 export type NotebookColor = 'navy' | 'wing' | 'beak' | 'moss' | 'berry' | 'slate';
@@ -30,30 +31,41 @@ export type Item = ItemInfo & { id: string };
 /** The page that existed before there were notebooks. */
 const FIRST_PAGE = 'first-page';
 const TOUCH_MS = 60_000;
+/** Where notes go when their folder was deleted on another device. The same id on every device. */
+const RECOVERED = 'recovered';
 
 /** Every notebook, folder, note and PDF, and which folder each is in. */
 export class Library extends SavedDoc {
-  private readonly map = this.doc.getMap<ItemInfo>('items');
+  private readonly map = new Records<ItemInfo>(this.doc.getMap('items'), this.doc.getMap('item-edits'));
+  /** The files of pictures, as note/file. They stay listed after a note is gone, when they no longer count. */
+  private readonly pictures = this.doc.getMap<number>('pictures');
+  /** Folders that were deleted for good. */
+  private readonly deleted = this.doc.getMap<number>('deleted-folders');
+  /** Deleted for good on another device, but still taking up space on this one. */
+  private leftovers: Item[] = [];
   /** Kept until something changes, so React can compare it. */
   items: Item[] = [];
 
   static async open(storage: Storage): Promise<Library> {
     const library = new Library('library', storage);
     await library.load();
-    if (!library.map.size) await library.firstRun();
+    if (!library.map.made.size) await library.firstRun();
     library.refresh();
     library.map.observe(() => library.refresh());
+    library.map.made.observe((e) => {
+      if (e.transaction.origin !== REMOTE) return;
+      e.changes.keys.forEach(({ action, oldValue }, id) => {
+        if (action === 'delete') library.leftovers.push({ ...oldValue as ItemInfo, id });
+      });
+    });
     return library;
   }
 
   private refresh(): void {
-    this.items = [...this.map].map(([id, info]) => ({ ...info, id }));
+    this.items = [...this.map.all()].map(([id, info]) => ({ ...info, id }));
   }
 
-  subscribe = (tell: () => void): (() => void) => {
-    this.map.observe(tell);
-    return () => this.map.unobserve(tell);
-  };
+  subscribe = (tell: () => void): (() => void) => this.map.observe(tell);
 
   private async firstRun(): Promise<void> {
     const old = await this.storage.load(FIRST_PAGE);
@@ -101,11 +113,31 @@ export class Library extends SavedDoc {
     return children.flatMap((c) => [c, ...this.under(c.id)]);
   }
 
+  /** Note that a picture in this note uses a file, so that it is kept and sent to other devices. */
+  addPictureFile(item: string, file: string): void {
+    if (!this.pictures.has(`${item}/${file}`)) this.pictures.set(`${item}/${file}`, 1);
+  }
+
+  /** Every file in use, and the notes and PDFs that need it. */
+  files(): Map<string, { picture: boolean; items: Item[] }> {
+    const files = new Map<string, { picture: boolean; items: Item[] }>();
+    for (const item of this.items) if (item.file) files.set(item.file, { picture: false, items: [...(files.get(item.file)?.items ?? []), item] });
+    for (const key of this.pictures.keys()) {
+      const [id, file] = key.split('/') as [string, string];
+      const item = this.get(id);
+      if (!item) continue;
+      const now = files.get(file) ?? { picture: true, items: [] };
+      now.items.push(item);
+      files.set(file, now);
+    }
+    return files;
+  }
+
   add(info: Pick<ItemInfo, 'type' | 'name' | 'parent' | 'color' | 'file'>, id: string = crypto.randomUUID()): string {
     const now = Date.now();
     // Yjs cannot store undefined.
     const known = Object.fromEntries(Object.entries(info).filter(([, v]) => v !== undefined)) as typeof info;
-    this.map.set(id, { ...known, created: now, changed: now });
+    this.map.add(id, { ...known, created: now, changed: now });
     return id;
   }
 
@@ -121,8 +153,7 @@ export class Library extends SavedDoc {
   }
 
   update(id: string, change: Partial<Pick<ItemInfo, 'name' | 'color' | 'changed'>>): void {
-    const info = this.map.get(id);
-    if (info) this.map.set(id, { ...info, ...change });
+    this.map.set(id, change);
   }
 
   /** Note that something was changed just now, without saving it for every stroke. */
@@ -139,25 +170,23 @@ export class Library extends SavedDoc {
   move(id: string, parent: string | null): void {
     const info = this.map.get(id);
     if (!info || !this.canMove(id, parent)) return;
-    this.map.set(id, { ...info, parent, ...(parent === null && !info.color && { color: 'slate' as const }) });
+    this.map.set(id, { parent, ...(parent === null && !info.color && { color: 'slate' as const }) });
   }
 
   toTrash(id: string): void {
-    const info = this.map.get(id);
-    if (info) this.map.set(id, { ...info, trashed: Date.now() });
+    this.map.set(id, { trashed: Date.now() });
   }
 
   restore(id: string): void {
     const info = this.map.get(id);
     if (!info) return;
-    const { trashed: _, ...kept } = info;
     // Its folder may be gone, so use the first notebook then.
-    const lost = info.parent && (!this.map.has(info.parent) || this.isTrashed(info.parent));
+    const lost = info.parent && (!this.map.get(info.parent) || this.isTrashed(info.parent));
     const parent = lost ? this.notebooks()[0]?.id ?? null : info.parent;
-    this.map.set(id, { ...kept, parent });
+    this.map.set(id, { trashed: undefined, parent });
     if (parent === null && info.type !== 'folder') {
       const notebook = this.add({ type: 'folder', name: 'My notebook', parent: null, color: 'navy' });
-      this.map.set(id, { ...kept, parent: notebook });
+      this.map.set(id, { parent: notebook });
     }
   }
 
@@ -166,20 +195,72 @@ export class Library extends SavedDoc {
     const item = this.get(id);
     if (!item) return;
     const gone = [item, ...this.under(id)];
+    // Take them off the list first. If this is cut short, only unused space is left behind.
+    this.doc.transact(() => {
+      for (const i of gone) {
+        this.map.delete(i.id);
+        if (i.type === 'folder') this.deleted.set(i.id, 1);
+      }
+    });
+    await this.settled();
+    await this.clear(gone);
+  }
+
+  /** Free the space of items that are no longer listed. */
+  private async clear(gone: Item[]): Promise<void> {
     const docs: string[] = [];
     for (const i of gone) {
       if (i.type === 'folder') continue;
       const note = await NoteDoc.open(i.id, this.storage);
-      docs.push(NoteDoc.key(i.id), ...note.list.keys());
+      docs.push(NoteDoc.key(i.id), ...note.records.made.keys());
     }
-    // Take them off the list first. If this is cut short, only unused space is left behind.
-    this.doc.transact(() => gone.forEach((i) => this.map.delete(i.id)));
-    await this.settled();
     await this.storage.remove(docs);
     for (const i of gone) await this.storage.removeText(i.id);
-    const files = new Set(gone.map((i) => i.file).filter((f) => f !== undefined));
-    for (const i of this.map.values()) if (i.file) files.delete(i.file);
-    for (const file of files) await this.storage.removeFile(file);
+    const files = new Set(gone.flatMap((i) => [
+      ...(i.file ? [i.file] : []),
+      ...[...this.pictures.keys()].filter((k) => k.startsWith(`${i.id}/`)).map((k) => k.slice(i.id.length + 1)),
+    ]));
+    const used = this.files();
+    for (const file of files) if (!used.has(file)) await this.storage.removeFile(file);
+  }
+
+  // -------------------------------------------------- after other devices' changes
+
+  /** Set right what changes from several devices can do to each other. */
+  async settle(): Promise<void> {
+    // Changes that build on something not here yet would look wrong.
+    if (this.doc.store.pendingStructs) return;
+    this.doc.transact(() => {
+      for (const { id, parent } of this.items) {
+        if (parent && !this.map.get(parent) && this.deleted.has(parent)) this.recover(id);
+        else if (parent && this.isTopOfRing(id)) this.map.set(id, { parent: null, color: 'slate' });
+      }
+    });
+    const gone = this.leftovers;
+    this.leftovers = [];
+    await this.clear(gone);
+  }
+
+  private recover(id: string): void {
+    if (!this.map.get(RECOVERED)) this.add({ type: 'folder', name: 'Recovered notes', parent: null, color: 'slate' }, RECOVERED);
+    this.map.set(RECOVERED, { trashed: undefined });
+    this.map.set(id, { parent: RECOVERED });
+  }
+
+  /** Two devices can each move a folder into the other's. Every device then picks the same one to take out. */
+  private isTopOfRing(id: string): boolean {
+    const seen = new Set<string>();
+    for (let at: string | null | undefined = id; at; at = this.map.get(at)?.parent) {
+      if (seen.has(at)) return at === id && [...seen].every((other) => id <= other);
+      seen.add(at);
+    }
+    return false;
+  }
+
+  /** The notebook made on the first start, if nothing has been done with it. */
+  untouched(): string | undefined {
+    const [only, more] = this.items;
+    return only && !more && only.parent === null && only.name === 'My notebook' && !this.map.edits.size ? only.id : undefined;
   }
 }
 

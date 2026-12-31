@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import type { Eraser } from '../ink/page-view.ts';
+import type { Figure } from '../ink/shapes.ts';
 import type { Pen } from '../ink/stroke.ts';
 import { DEFAULT_PAPER } from '../pages/note-doc.ts';
 import type { PageSize, Paper } from '../pages/paper.ts';
@@ -9,6 +10,8 @@ export interface Settings {
   pens: Pen[];
   pen: number;
   eraser: Eraser;
+  /** What the shape tool draws. Null works it out from a rough drawing. */
+  shape: Figure | null;
   fingerDraws: boolean;
   paper: Paper;
   size: PageSize;
@@ -24,6 +27,7 @@ const DEFAULTS: Settings = {
   ],
   pen: 0,
   eraser: { whole: true, size: 11 },
+  shape: null,
   fingerDraws: false,
   paper: DEFAULT_PAPER,
   size: 'a4',

@@ -7,7 +7,7 @@ use std::sync::Mutex;
 
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tauri::State;
@@ -16,7 +16,7 @@ use tauri::ipc::Response;
 /// Errors are sentences, because the page shows them.
 type Result<T> = std::result::Result<T, String>;
 
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 3;
 
 pub struct Store {
     folder: PathBuf,
@@ -63,9 +63,14 @@ impl Store {
 
     fn append(&self, doc: &str, change: &[u8]) -> Result<()> {
         self.with(|db| {
-            db.prepare_cached("INSERT INTO changes (doc, change) VALUES (?, ?)")?
+            let work = db.transaction()?;
+            work.prepare_cached("INSERT INTO changes (doc, change) VALUES (?, ?)")?
                 .execute(params![doc, change])?;
-            Ok(())
+            work.prepare_cached(
+                "INSERT INTO sending (doc, change) SELECT ?, ? WHERE EXISTS (SELECT 1 FROM sync)",
+            )?
+            .execute(params![doc, change])?;
+            work.commit()
         })
     }
 
@@ -83,6 +88,90 @@ impl Store {
             work.commit()
         })
     }
+}
+
+/// Syncing. While it is on, the changes made here are also listed in `sending`.
+impl Store {
+    fn sync_state(&self) -> Result<Option<String>> {
+        self.with(|db| {
+            db.query_row("SELECT state FROM sync", [], |row| row.get(0))
+                .optional()
+        })
+    }
+
+    fn begin_sync(&self, state: &str) -> Result<()> {
+        self.with(|db| {
+            let work = db.transaction()?;
+            work.execute("DELETE FROM sending", [])?;
+            work.execute(
+                "INSERT INTO sending (doc, change) SELECT doc, change FROM changes ORDER BY number",
+                [],
+            )?;
+            keep_state(&work, state)?;
+            work.commit()
+        })
+    }
+
+    fn save_sync(&self, state: &str, sent_up_to: i64) -> Result<()> {
+        self.with(|db| {
+            let work = db.transaction()?;
+            work.execute("DELETE FROM sending WHERE number <= ?", [sent_up_to])?;
+            keep_state(&work, state)?;
+            work.commit()
+        })
+    }
+
+    fn end_sync(&self) -> Result<()> {
+        self.with(|db| db.execute_batch("BEGIN; DELETE FROM sending; DELETE FROM sync; COMMIT;"))
+    }
+
+    /// Packed like `load`, with each document's name before its change.
+    fn to_send(&self, limit: usize) -> Result<Vec<u8>> {
+        self.with(|db| {
+            let mut query =
+                db.prepare_cached("SELECT number, doc, change FROM sending ORDER BY number")?;
+            let mut rows = query.query([])?;
+            let mut out = vec![0; 8];
+            while out.len() < limit {
+                let Some(row) = rows.next()? else { break };
+                let number: i64 = row.get(0)?;
+                out[..8].copy_from_slice(&number.to_be_bytes());
+                for part in [row.get_ref(1)?.as_bytes()?, row.get_ref(2)?.as_blob()?] {
+                    out.extend((part.len() as u32).to_be_bytes());
+                    out.extend(part);
+                }
+            }
+            Ok(out)
+        })
+    }
+
+    fn docs_to_send(&self) -> Result<Vec<String>> {
+        self.with(|db| {
+            db.prepare_cached("SELECT DISTINCT doc FROM sending")?
+                .query_map([], |row| row.get(0))?
+                .collect()
+        })
+    }
+
+    fn receive(&self, changes: &[(String, Vec<u8>)], state: &str) -> Result<()> {
+        self.with(|db| {
+            let work = db.transaction()?;
+            for (doc, change) in changes {
+                work.prepare_cached("INSERT INTO changes (doc, change) VALUES (?, ?)")?
+                    .execute(params![doc, change])?;
+            }
+            keep_state(&work, state)?;
+            work.commit()
+        })
+    }
+}
+
+fn keep_state(db: &Connection, state: &str) -> rusqlite::Result<()> {
+    db.execute(
+        "INSERT INTO sync (one, state) VALUES (1, ?) ON CONFLICT (one) DO UPDATE SET state = excluded.state",
+        [state],
+    )?;
+    Ok(())
 }
 
 /// Text that search can find on a page.
@@ -314,7 +403,13 @@ fn open(folder: &Path) -> Result<Connection> {
                  UNIQUE (item, page, source)
              );
              CREATE VIRTUAL TABLE IF NOT EXISTS text USING fts5 (folded, tokenize = 'trigram');
-             PRAGMA user_version = 2;
+             CREATE TABLE IF NOT EXISTS sending (
+                 number INTEGER PRIMARY KEY AUTOINCREMENT,
+                 doc TEXT NOT NULL,
+                 change BLOB NOT NULL
+             );
+             CREATE TABLE IF NOT EXISTS sync (one INTEGER PRIMARY KEY, state TEXT NOT NULL);
+             PRAGMA user_version = 3;
              COMMIT;",
         )
     };
@@ -395,6 +490,50 @@ pub fn remove_text(store: State<Store>, item: &str) -> Result<()> {
     store.remove_text(item)
 }
 
+#[tauri::command(async)]
+pub fn has_file(store: State<Store>, id: &str) -> Result<bool> {
+    Ok(store.file(id)?.exists())
+}
+
+#[tauri::command(async)]
+pub fn sync_state(store: State<Store>) -> Result<Option<String>> {
+    store.sync_state()
+}
+
+#[tauri::command(async)]
+pub fn begin_sync(store: State<Store>, state: &str) -> Result<()> {
+    store.begin_sync(state)
+}
+
+#[tauri::command(async)]
+pub fn save_sync(store: State<Store>, state: &str, sent_up_to: i64) -> Result<()> {
+    store.save_sync(state, sent_up_to)
+}
+
+#[tauri::command(async)]
+pub fn end_sync(store: State<Store>) -> Result<()> {
+    store.end_sync()
+}
+
+#[tauri::command(async)]
+pub fn to_send(store: State<Store>, limit: usize) -> Result<Response> {
+    store.to_send(limit).map(Response::new)
+}
+
+#[tauri::command(async)]
+pub fn docs_to_send(store: State<Store>) -> Result<Vec<String>> {
+    store.docs_to_send()
+}
+
+#[tauri::command(async)]
+pub fn receive(store: State<Store>, changes: Vec<(String, String)>, state: &str) -> Result<()> {
+    let changes = changes
+        .into_iter()
+        .map(|(doc, change)| Ok((doc, bytes(&change)?)))
+        .collect::<Result<Vec<_>>>()?;
+    store.receive(&changes, state)
+}
+
 fn bytes(base64: &str) -> Result<Vec<u8>> {
     BASE64_STANDARD.decode(base64).map_err(text)
 }
@@ -438,6 +577,45 @@ mod tests {
         assert_eq!(unpack(&store.load("b").unwrap()), (2, vec![vec![9]]));
         drop(store);
         std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn changes_are_listed_for_sending_only_while_syncing() {
+        let folder = temp("sync");
+        let store = Store::new(folder.clone());
+        let list = |limit: usize| {
+            let (up_to, parts) = unpack(&store.to_send(limit).unwrap());
+            let rows: Vec<(String, Vec<u8>)> = parts
+                .chunks(2)
+                .map(|p| (String::from_utf8(p[0].clone()).unwrap(), p[1].clone()))
+                .collect();
+            (up_to, rows)
+        };
+        let row = |doc: &str, change: u8| (doc.to_string(), vec![change]);
+        store.append("a", &[1]).unwrap();
+        assert_eq!(store.sync_state().unwrap(), None);
+        assert_eq!(list(99), (0, vec![]));
+        store.begin_sync("one").unwrap();
+        store.append("b", &[2]).unwrap();
+        store.receive(&[row("a", 3)], "two").unwrap();
+        store.compact("a", 9, &[4]).unwrap();
+        assert_eq!(store.sync_state().unwrap().unwrap(), "two");
+        assert_eq!(list(99), (2, vec![row("a", 1), row("b", 2)]));
+        assert_eq!(list(9), (1, vec![row("a", 1)]));
+        assert_eq!(store.docs_to_send().unwrap().len(), 2);
+        store.save_sync("three", 1).unwrap();
+        assert_eq!(list(99), (2, vec![row("b", 2)]));
+        store.save_sync("four", 0).unwrap();
+        assert_eq!(list(99).1.len(), 1);
+        assert_eq!(unpack(&store.load("a").unwrap()).1, [vec![4]]);
+        // Starting again lists everything there is.
+        store.begin_sync("five").unwrap();
+        assert_eq!(list(99).1, [row("b", 2), row("a", 4)]);
+        store.end_sync().unwrap();
+        store.append("a", &[5]).unwrap();
+        assert_eq!((store.sync_state().unwrap(), list(99).1), (None, vec![]));
+        drop(store);
+        fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

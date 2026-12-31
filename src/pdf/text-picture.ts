@@ -4,8 +4,8 @@ import extraItalic from '@fontsource-variable/atkinson-hyperlegible-next/files/a
 import extra from '@fontsource-variable/atkinson-hyperlegible-next/files/atkinson-hyperlegible-next-latin-ext-wght-normal.woff2?url';
 import { generateHTML } from '@tiptap/core';
 import { yXmlFragmentToProsemirrorJSON } from '@tiptap/y-tiptap';
-import type { TextBox } from '../pages/page-doc.ts';
-import { TEXT_KIT } from '../ui/TextBoxes.tsx';
+import { plainText, type TextBox } from '../pages/page-doc.ts';
+import { isKnown, TEXT_KIT } from '../ui/text-kit.ts';
 
 const FAMILY = 'Atkinson Hyperlegible Next Variable';
 /** Dots per page unit. At 96 units to an inch this is about 290 per inch. */
@@ -31,7 +31,7 @@ async function makeStyles(): Promise<string> {
   for (const sheet of document.styleSheets) {
     for (const rule of sheet.cssRules) if (rule.cssText.startsWith('.text-body')) rules.push(rule.cssText);
   }
-  return `${faces.join('')}*{box-sizing:border-box}h1,h2,p,ul,ol{margin:0;padding:0}
+  return `${faces.join('')}*{box-sizing:border-box}h1,h2,h3,p,ul,ol,pre{margin:0;padding:0}
     .text-body{--ink:#1b2a4a;--quiet:#55627a;color:#1b2a4a;font-family:'${FAMILY}',system-ui,sans-serif}${rules.join('')}`;
 }
 
@@ -45,13 +45,19 @@ const picture = (svg: string) => new Promise<HTMLImageElement>((done, failed) =>
 /** Draw a text box, and note where each word is so that the exported text can be found and copied. */
 export async function textPicture(box: TextBox, line: number): Promise<TextPicture> {
   const css = await (styles ??= makeStyles());
-  const html = generateHTML(yXmlFragmentToProsemirrorJSON(box.body), TEXT_KIT);
+  let html: string;
+  if (isKnown(box.body)) html = generateHTML(yXmlFragmentToProsemirrorJSON(box.body), TEXT_KIT);
+  else {
+    const p = document.createElement('p');
+    p.textContent = plainText(box.body);
+    html = p.outerHTML;
+  }
   const body = document.createElement('div');
   body.className = 'text-body';
   body.style.cssText = `position:fixed;left:-20000px;top:0;width:${box.w}px;--line:${line}px`;
   body.innerHTML = `<div class="ProseMirror">${html}</div>`;
   // An empty paragraph has no height in a picture unless it holds a line break.
-  body.querySelectorAll('p:empty, h1:empty, h2:empty').forEach((p) => p.append(document.createElement('br')));
+  body.querySelectorAll(':is(p, h1, h2, h3, code):empty').forEach((p) => p.append(document.createElement('br')));
   document.body.append(body);
   try {
     const frame = body.getBoundingClientRect();

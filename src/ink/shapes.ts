@@ -103,3 +103,38 @@ function findCorners(points: Point[], tolerance: number): Point[] {
   split(0, loop.length - 1);
   return [loop[0]!, ...[...kept].sort((a, b) => a - b).map((i) => loop[i]!)];
 }
+
+// ------------------------------------------------------------- shapes from a list
+
+export type Figure = 'line' | 'arrow' | 'arrows' | 'box' | 'ellipse' | 'triangle' | 'diamond' | 'axes';
+
+/** A shape between the points where the pen landed and where it is now. `width` is that of the pen. */
+export function figure(kind: Figure, from: Point, to: Point, width: number): Point[] {
+  const [x0, x1] = [Math.min(from.x, to.x), Math.max(from.x, to.x)];
+  const [y0, y1] = [Math.min(from.y, to.y), Math.max(from.y, to.y)];
+  const [cx, cy] = [(x0 + x1) / 2, (y0 + y1) / 2];
+  const sharp = (points: Point[]) => points.flatMap((p) => [p, p]);
+  /** From the tip along both sides of an arrow's head and back to the tip. */
+  const head = (tip: Point, tail: Point): Point[] => {
+    const long = Math.min(10 + width * 3, distance(tip, tail) / 2);
+    const angle = Math.atan2(tail.y - tip.y, tail.x - tip.x);
+    const side = (turn: number) => at(tip.x + long * Math.cos(angle + turn), tip.y + long * Math.sin(angle + turn));
+    return [tip, side(0.5), tip, side(-0.5), tip];
+  };
+  switch (kind) {
+    case 'line': return line(from, to);
+    case 'arrow':
+    case 'arrows': {
+      const [a, b] = line(from, to) as [Point, Point];
+      return sharp([...(kind === 'arrows' ? head(a, b) : [a]), ...head(b, a)]);
+    }
+    case 'box': return polygon([at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)]);
+    case 'ellipse': return ellipse(cx, cy, (x1 - x0) / 2, (y1 - y0) / 2);
+    case 'triangle': return polygon([at(cx, y0), at(x1, y1), at(x0, y1)]);
+    case 'diamond': return polygon([at(cx, y0), at(x1, cy), at(cx, y1), at(x0, cy)]);
+    case 'axes': {
+      const corner = at(x0, y1);
+      return sharp([...head(at(x0, y0), corner), corner, ...head(at(x1, y1), corner)]);
+    }
+  }
+}

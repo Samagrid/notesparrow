@@ -4,11 +4,13 @@ import android.graphics.Color
 import android.os.Bundle
 import android.os.Process
 import android.view.MotionEvent
+import android.webkit.WebView
 import androidx.activity.SystemBarStyle
 import androidx.activity.addCallback
 import androidx.activity.enableEdgeToEdge
 
 class MainActivity : TauriActivity() {
+  private var page: WebView? = null
   private val pen = PenInput { super.dispatchTouchEvent(it) }
 
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -19,9 +21,22 @@ class MainActivity : TauriActivity() {
     // The app is always light for now, so the status bar needs dark icons.
     val light = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
     enableEdgeToEdge(light, light)
-    // Used when the page has nowhere to go back to. Keeps the app ready instead of closing it.
-    onBackPressedDispatcher.addCallback(this) { moveTaskToBack(true) }
+    // Used when the page has nowhere to go back to. A note that was reopened at the start still
+    // closes first. After that, this keeps the app ready instead of closing it.
+    onBackPressedDispatcher.addCallback(this) {
+      page?.evaluateJavascript("location.hash.startsWith('#/note/') && (location.replace('#/'), true)") {
+        if (it != "true") moveTaskToBack(true)
+      }
+    }
     super.onCreate(savedInstanceState)
+  }
+
+  override fun onWebViewCreate(webView: WebView) {
+    super.onWebViewCreate(webView)
+    page = webView
+    // Android's text size setting would also change the text on the pages, which then leaves its
+    // ruled lines and breaks in other places than on the user's other devices.
+    webView.settings.textZoom = 100
   }
 
   override fun onDestroy() {

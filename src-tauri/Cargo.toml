@@ -25,6 +25,10 @@ tauri = { version = "2.13.1", features = [] }
 tauri-plugin-dialog = "2"
 tauri-plugin-fs = "2"
 
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+keyring = { version = "3", features = ["windows-native"] }
+open = "5"
+
 # Adding a big PDF is far too slow in test builds without this.
 [profile.dev.package."*"]
 opt-level = 2

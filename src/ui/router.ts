@@ -40,3 +40,22 @@ export const go = (to: Route) => { location.hash = pathTo(to); };
 
 /** Change the address without adding a step to Back. */
 export const replaceRoute = (to: Route) => location.replace(pathTo(to));
+
+const OPEN = 'notesparrow.open';
+
+/**
+ * Open the note that was open last time. Android closes apps in the background when it is short of
+ * memory, so without this, a look at a web page could lose the user's place.
+ */
+export function resume() {
+  const last = localStorage.getItem(OPEN);
+  if (!location.hash && last) {
+    history.replaceState(null, '', pathTo({ at: 'home' })); // where Back goes
+    history.pushState(null, '', pathTo({ at: 'note', id: last }));
+  }
+  addEventListener('hashchange', () => {
+    const now = parse(location.hash);
+    if (now.at === 'note') localStorage.setItem(OPEN, now.id);
+    else localStorage.removeItem(OPEN);
+  });
+}
