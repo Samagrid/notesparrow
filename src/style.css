@@ -298,7 +298,7 @@ dialog::backdrop { background: var(--scrim); animation: appear var(--move); }
 .spine { width: 12px; height: 18px; border-radius: 2px 4px 4px 2px; flex: none; background: linear-gradient(to right, rgb(0 0 0 / .24) 4px, transparent 0) var(--c); }
 .tree ul { padding-left: 20px; }
 .sidebar-foot { padding-top: 10px; }
-.sidebar-foot .row { white-space: nowrap; }
+.sidebar-foot .row { padding-right: 4px; white-space: nowrap; letter-spacing: -.01em; }
 
 .content { overflow-y: auto; padding: calc(30px + env(safe-area-inset-top)) max(40px, env(safe-area-inset-right)) max(40px, env(safe-area-inset-bottom)) 40px; }
 .content-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-bottom: 28px; }
