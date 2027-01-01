@@ -55,7 +55,6 @@ function Open({ library }: { library: Library }) {
   const failing = useSyncExternalStore(watchUnsaved, () => unsaved.docs.size > 0);
   const note = route.at === 'note' && !library.isTrashed(route.id) ? library.get(route.id) : undefined;
   const lost = (route.at === 'note' && !note) || (route.at === 'folder' && library.isTrashed(route.id));
-  const wide = innerWidth > 760;
   const { missing } = useSync();
 
   // Make the words in PDFs findable, once the app has settled.
@@ -67,17 +66,13 @@ function Open({ library }: { library: Library }) {
   }, [items, missing.size]);
 
   useEffect(() => {
-    // Start in the first notebook when there is room to show it beside the list.
-    const first = library.notebooks()[0];
-    if (lost || (route.at === 'home' && wide && first)) {
-      replaceRoute(first && wide ? { at: 'folder', id: first.id } : { at: 'home' });
-    }
+    if (lost) replaceRoute({ at: 'home' });
   }, [route, lost]);
 
   return (
     <>
       {note ? <EditorView key={note.id} library={library} item={note} route={route as never} />
-        : <LibraryView library={library} items={items} route={route} />}
+        : <LibraryView library={library} route={route} />}
       {failing && (
         <p className="unsaved" role="alert">
           Your latest changes are not saved. Keep the app open while it tries again.

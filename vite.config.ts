@@ -28,7 +28,10 @@ function pdfFiles(): Plugin {
   };
 }
 
+const { version } = JSON.parse(readFileSync(join(import.meta.dirname, 'package.json'), 'utf8')) as { version: string };
+
 export default defineConfig({
+  define: { __VERSION__: JSON.stringify(version) },
   plugins: [react(), pdfFiles()],
   clearScreen: false, // keep Rust's messages on screen
   envPrefix: ['VITE_', 'TAURI_ENV_DEBUG'],

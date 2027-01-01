@@ -65,6 +65,33 @@ function PaperPicture({ paper }: { paper: Paper }) {
 
 const PaperDot = ({ fill }: { fill: string }) => <span className="paper-dot" style={{ background: fill }} />;
 
+/** Everything there is to choose about paper. */
+export function PaperChoices({ paper, size, onPaper, onSize }: {
+  paper: Paper; size: PageSize; onPaper: (paper: Paper) => void; onSize: (size: PageSize) => void;
+}) {
+  return (
+    <>
+      <Choice label="Style" value={paper.style} onChange={(style) => onPaper({ ...paper, style })}
+        options={PAPER_STYLES.map((s) => ({ ...s, face: <PaperPicture paper={{ ...paper, style: s.id }} /> }))} />
+      <Choice label="Line spacing" value={paper.gap} onChange={(gap) => onPaper({ ...paper, gap })}
+        options={(Object.keys(PAPER_GAPS) as PaperGap[]).map((id) => ({ id, name: PAPER_GAPS[id].name }))} />
+      <Choice label="Colour" value={paper.color} onChange={(color) => onPaper({ ...paper, color })}
+        options={(Object.keys(PAPER_COLORS) as PaperColor[]).map((id) => ({ id, name: PAPER_COLORS[id].name, face: <PaperDot fill={PAPER_COLORS[id].fill} /> }))} />
+      {paper.style !== 'blank' && (
+        <Choice label="Lines" value={paper.lines ?? 'auto'} onChange={(lines) => {
+          const { lines: _, ...rest } = paper;
+          onPaper(lines === 'auto' ? rest : { ...rest, lines });
+        }} options={[
+          { id: 'auto' as LineColor | 'auto', name: 'Usual', face: <PaperDot fill={paperColors({ ...paper, lines: undefined }).line} /> },
+          ...(Object.keys(LINE_COLORS) as LineColor[]).map((id) => ({ id, name: LINE_COLORS[id].name, face: <PaperDot fill={LINE_COLORS[id].line} /> })),
+        ]} />
+      )}
+      <Choice label="Size" value={size} onChange={onSize}
+        options={(Object.keys(PAGE_SIZES) as PageSize[]).map((id) => ({ id, name: PAGE_SIZES[id].name }))} />
+    </>
+  );
+}
+
 export function PaperDialog({ paper: start, size: startSize, only, onDone, onClose }: {
   paper: Paper; size: PageSize; only: boolean;
   onDone: (paper: Paper, size: PageSize, all: boolean) => void; onClose: () => void;
@@ -77,23 +104,7 @@ export function PaperDialog({ paper: start, size: startSize, only, onDone, onClo
   };
   return (
     <Dialog title="Paper" onClose={onClose} wide>
-      <Choice label="Style" value={paper.style} onChange={(style) => setPaper({ ...paper, style })}
-        options={PAPER_STYLES.map((s) => ({ ...s, face: <PaperPicture paper={{ ...paper, style: s.id }} /> }))} />
-      <Choice label="Line spacing" value={paper.gap} onChange={(gap) => setPaper({ ...paper, gap })}
-        options={(Object.keys(PAPER_GAPS) as PaperGap[]).map((id) => ({ id, name: PAPER_GAPS[id].name }))} />
-      <Choice label="Colour" value={paper.color} onChange={(color) => setPaper({ ...paper, color })}
-        options={(Object.keys(PAPER_COLORS) as PaperColor[]).map((id) => ({ id, name: PAPER_COLORS[id].name, face: <PaperDot fill={PAPER_COLORS[id].fill} /> }))} />
-      {paper.style !== 'blank' && (
-        <Choice label="Lines" value={paper.lines ?? 'auto'} onChange={(lines) => {
-          const { lines: _, ...rest } = paper;
-          setPaper(lines === 'auto' ? rest : { ...rest, lines });
-        }} options={[
-          { id: 'auto' as LineColor | 'auto', name: 'Usual', face: <PaperDot fill={paperColors({ ...paper, lines: undefined }).line} /> },
-          ...(Object.keys(LINE_COLORS) as LineColor[]).map((id) => ({ id, name: LINE_COLORS[id].name, face: <PaperDot fill={LINE_COLORS[id].line} /> })),
-        ]} />
-      )}
-      <Choice label="Size" value={size} onChange={setSize}
-        options={(Object.keys(PAGE_SIZES) as PageSize[]).map((id) => ({ id, name: PAGE_SIZES[id].name }))} />
+      <PaperChoices paper={paper} size={size} onPaper={setPaper} onSize={setSize} />
       <div className="actions">
         <button onClick={onClose}>Cancel</button>
         {!only && <button onClick={() => done(false)}>Use on this page</button>}

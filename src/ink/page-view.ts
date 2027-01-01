@@ -3,6 +3,7 @@ import {
   toWorld, zoomAt, type Box, type Margins, type Point, type Size, type View,
 } from './geometry.ts';
 import { drawInk, drawPaper, drawSegment, drawStroke, drawTail, useInk } from './draw.ts';
+import { shade } from './shade.ts';
 import { HeldSheet } from './held-sheet.ts';
 import { figure, neaten, type Figure } from './shapes.ts';
 import { addPoint, drawOrder, newStroke, redraw, roundPoint, strokeWidth, type InkStroke, type Pen } from './stroke.ts';
@@ -10,12 +11,9 @@ import type { Page } from '../pages/note-doc.ts';
 import type { InkChange } from '../pages/page-doc.ts';
 import { isCanvas } from '../pages/paper.ts';
 
-export const DESK = '#d3dce9';
-const PAGE_EDGE = '#b9c5d6';
-const MARK = '#ffd98a';
 /** Space between pages, in page units. */
 const GAP = 24;
-const MARGINS: Margins = { top: 84, bottom: 180 };
+const MARGINS: Margins = { top: 92, bottom: 180 };
 /** Fingers are ignored for this long after the pen was last near the screen. */
 const PALM_GUARD_MS = 400;
 /** A touch this soon before the pen lands was probably the palm. */
@@ -114,6 +112,10 @@ export class PageView {
   pen: Pen = { kind: 'fountain', color: '#1b2a4a', width: 2.6 };
   eraser: Eraser = { whole: true, size: 11 };
   fingerDraws = false;
+  /** Holding the pen's side button erases. Its eraser end always does. */
+  buttonErases = true;
+  /** Holding the pen still at the end of a line makes it neat. */
+  straightens = true;
   /** What the shape tool draws. Null turns a rough drawing into the shape it looks like. */
   figure: Figure | null = null;
   /** Draws the pictures of a page, in page units, under the ink. */
@@ -325,6 +327,20 @@ export class PageView {
     return slot ? { page: slot.page.id, x: at.x - slot.x, y: Math.min(slot.page.h - 40, Math.max(20, at.y - slot.y)) } : null;
   }
 
+  /** Draw everything again, after the theme changed. */
+  refresh(): void {
+    this.flush();
+    this.paintAll();
+  }
+
+  private dark = (slot: Slot): boolean => shade.dark && !slot.page.pdf;
+
+  /** 2 is the pen's side button and 32 its eraser end. Our Android app reports the button as 32 too. */
+  private erasesWith(e: PointerEvent): boolean {
+    const codes = this.buttonErases ? 2 | 32 : /android/i.test(navigator.userAgent) ? 0 : 32;
+    return e.pointerType === 'pen' && (e.buttons & codes) !== 0;
+  }
+
   private slot = (id: string) => this.slots.find((s) => s.page.id === id);
   private boxOf = (s: Slot): Box => ({ x0: s.x, y0: s.y, x1: s.x + s.page.w, y1: s.y + s.page.h });
 
@@ -469,7 +485,7 @@ export class PageView {
     ctx.beginPath();
     ctx.rect(r.x, r.y, r.w, r.h);
     ctx.clip();
-    ctx.fillStyle = DESK;
+    ctx.fillStyle = shade.desk;
     ctx.fillRect(r.x, r.y, r.w, r.h);
     const lifted = this.drag && this.selection ? new Set(this.selection.strokes) : null;
     for (const slot of this.slots) {
@@ -478,9 +494,10 @@ export class PageView {
       ctx.save();
       this.useWorld(ctx, this.view);
       ctx.lineWidth = 2 / this.view.scale;
-      ctx.strokeStyle = PAGE_EDGE;
+      ctx.strokeStyle = shade.edge;
       ctx.strokeRect(slot.x, slot.y, slot.page.w, slot.page.h);
       this.usePage(ctx, slot);
+      const dark = this.dark(slot);
       if (slot.page.pdf) {
         ctx.fillStyle = '#fff';
         ctx.fillRect(0, 0, slot.page.w, slot.page.h);
@@ -489,21 +506,21 @@ export class PageView {
         this.backing?.draw(ctx, slot.page, (slot.x * this.view.scale + this.view.x) * this.dpr, (slot.y * this.view.scale + this.view.y) * this.dpr, s);
         ctx.restore();
       } else {
-        drawPaper(ctx, slot.page.paper, slot.page, local);
+        drawPaper(ctx, slot.page.paper, slot.page, local, dark);
       }
       this.pictures?.draw(ctx, slot.page.id);
       const marks = this.marks.get(slot.page.id);
       if (marks) {
-        ctx.globalCompositeOperation = 'darken';
-        ctx.fillStyle = MARK;
+        ctx.globalCompositeOperation = dark ? 'lighten' : 'darken';
+        ctx.fillStyle = shade.mark;
         for (const m of marks) ctx.fillRect(m.x0, m.y0, m.x1 - m.x0, m.y1 - m.y0);
         ctx.globalCompositeOperation = 'source-over';
       }
       const strokes = slot.strokes ?? [];
-      drawInk(ctx, lifted && slot === this.selection!.slot ? strokes.filter((k) => !lifted.has(k)) : strokes, local);
+      drawInk(ctx, lifted && slot === this.selection!.slot ? strokes.filter((k) => !lifted.has(k)) : strokes, local, dark);
       const live = this.live;
       if (live?.mode === 'pen' && live.slot === slot) {
-        useInk(ctx, live.stroke);
+        useInk(ctx, live.stroke, dark);
         for (let i = 0; i < live.stroke.points.length; i++) drawSegment(ctx, live.stroke, i);
       }
       ctx.restore();
@@ -562,7 +579,7 @@ export class PageView {
     const k = this.view.scale / this.dryView.scale;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalCompositeOperation = 'source-over';
-    ctx.fillStyle = DESK;
+    ctx.fillStyle = shade.desk;
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
     this.useWorld(ctx, this.view);
     ctx.fillStyle = '#fff';
@@ -632,7 +649,7 @@ export class PageView {
       if (!this.live) this.panning = { id: e.pointerId, ...this.at(e) };
       return;
     }
-    const erases = e.pointerType === 'pen' && (e.buttons & (2 | 32)) !== 0;
+    const erases = this.erasesWith(e);
     if (this.tool === 'hand' && !erases) {
       if (!this.live) this.panning = { id: e.pointerId, ...this.at(e) };
       return;
@@ -647,7 +664,7 @@ export class PageView {
    */
   private noteHover(e: PointerEvent): void {
     if (this.live || this.drag) return;
-    this.hold(e.buttons === 1);
+    this.hold(this.buttonErases && e.buttons === 1);
     if (!this.sheet.on) return;
     // Hovering means the pen is up, so the last held stroke is over.
     this.heldLast = null;
@@ -723,8 +740,7 @@ export class PageView {
   }
 
   private begin(e: PointerEvent): void {
-    // 2 is the pen's side button and 32 its eraser end.
-    const eraserHeld = e.pointerType === 'pen' && (e.buttons & (2 | 32)) !== 0;
+    const eraserHeld = this.erasesWith(e);
     if (this.tool === 'text' && !eraserHeld) {
       this.tap = { id: e.pointerId, ...this.at(e) };
       return;
@@ -866,7 +882,7 @@ export class PageView {
     const ctx = this.dryCtx;
     ctx.save();
     this.usePage(ctx, slot);
-    useInk(ctx, stroke);
+    useInk(ctx, stroke, this.dark(slot));
     const pad = strokeWidth(stroke, 1);
     for (const e of events) {
       live.times.push(e.timeStamp);
@@ -895,6 +911,7 @@ export class PageView {
 
   /** Neaten the stroke if the pen now stays where it is. */
   private watchStill(p: Point): void {
+    if (!this.straightens && this.tool !== 'shape') return;
     if (this.snapFrom && Math.hypot(p.x - this.snapFrom.x, p.y - this.snapFrom.y) * this.view.scale < SNAP_STILL) return;
     this.snapFrom = p;
     clearTimeout(this.snapTimer);
@@ -974,23 +991,23 @@ export class PageView {
       const px = 1 / this.view.scale;
       ctx.lineWidth = 2 * px;
       ctx.setLineDash([6 * px, 5 * px]);
-      ctx.strokeStyle = '#2c4a86';
+      ctx.strokeStyle = this.dark(slot) ? '#b9a9f0' : '#5a4a94';
       ctx.beginPath();
       stroke.points.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
       ctx.stroke();
       this.temporary = this.inWorld(slot, boxOf(stroke.points, 3 * px));
     } else if (live.mode === 'space') {
       const [a, b] = [live.from.y - slot.y, live.last.y - slot.y];
-      ctx.fillStyle = b > a ? '#2c4a8622' : '#b3262e22';
+      ctx.fillStyle = b > a ? '#7a68b833' : '#b3262e22';
       ctx.fillRect(0, Math.min(a, b), slot.page.w, Math.abs(b - a));
-      ctx.fillStyle = b > a ? '#2c4a86' : '#b3262e';
+      ctx.fillStyle = b > a ? '#7a68b8' : '#b3262e';
       ctx.fillRect(0, b - 1 / this.view.scale, slot.page.w, 2 / this.view.scale);
       this.temporary = { x0: slot.x, y0: slot.y + Math.min(a, b) - 3 / this.view.scale, x1: slot.x + slot.page.w, y1: slot.y + Math.max(a, b) + 3 / this.view.scale };
     } else if (live.mode === 'figure') {
-      drawStroke(ctx, stroke);
+      drawStroke(ctx, stroke, this.dark(slot));
       this.temporary = this.inWorld(slot, stroke.box);
     } else {
-      useInk(ctx, stroke);
+      useInk(ctx, stroke, this.dark(slot));
       drawTail(ctx, stroke);
       this.temporary = this.inWorld(slot, boxOf(stroke.points.slice(-2), strokeWidth(stroke, 1)));
     }
@@ -1009,7 +1026,7 @@ export class PageView {
     ctx.save();
     this.useWorld(ctx, this.view);
     ctx.lineWidth = 1.5 / this.view.scale;
-    ctx.strokeStyle = '#55627a';
+    ctx.strokeStyle = '#857aa3';
     ctx.beginPath();
     ctx.arc(at.x, at.y, r, 0, Math.PI * 2);
     ctx.stroke();
@@ -1053,7 +1070,7 @@ export class PageView {
       const ctx = this.dryCtx;
       ctx.save();
       this.usePage(ctx, slot);
-      useInk(ctx, stroke);
+      useInk(ctx, stroke, this.dark(slot));
       drawTail(ctx, stroke);
       ctx.restore();
       (slot.strokes ??= []).push(stroke);
@@ -1118,7 +1135,7 @@ export class PageView {
     picture.height = Math.max(1, Math.ceil(h * k));
     const ctx = picture.getContext('2d')!;
     ctx.setTransform(k, 0, 0, k, -box.x0 * k, -box.y0 * k);
-    drawInk(ctx, strokes);
+    drawInk(ctx, strokes, undefined, this.dark(slot));
     this.frameBox.prepend(picture);
     this.drag = { id: e.pointerId, from, to: from, scale: resize ? 1 : 0, picture };
     this.repaint(this.inWorld(slot, box));

@@ -7,6 +7,7 @@ import { plainText, type TextBox } from '../pages/page-doc.ts';
 import { gapOf } from '../pages/paper.ts';
 import type { Session } from '../pages/session.ts';
 import { isBlank, isKnown, TEXT_KIT, toFirstCell } from './text-kit.ts';
+import { useShade } from './theme.ts';
 
 const PDF_LINE = 26;
 export const lineOf = (page: Page) => (page.pdf ? PDF_LINE : gapOf(page.paper));
@@ -34,11 +35,12 @@ interface Shared {
 }
 
 export function TextBoxes({ view, page, ...shared }: Shared & { view: PageView; page: Page }) {
+  const dark = useShade();
   const doc = shared.session.pages.get(page.id);
   const place = view.place(page.id);
   if (!doc || !place) return null;
   return (
-    <div className="page-text" style={{ left: place.x, top: place.y, '--line': `${lineOf(page)}px` } as CSSProperties}>
+    <div className={`page-text ${dark && !page.pdf ? 'dark' : ''}`} style={{ left: place.x, top: place.y, '--line': `${lineOf(page)}px` } as CSSProperties}>
       {doc.boxes().map((box) => (isKnown(box.body)
         ? <Box key={box.id} box={box} page={page} view={view} {...shared} />
         : <NewerBox key={box.id} box={box} />))}
