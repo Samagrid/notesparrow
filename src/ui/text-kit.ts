@@ -8,6 +8,7 @@ import {
 } from '@tiptap/pm/tables';
 import StarterKit from '@tiptap/starter-kit';
 import * as Y from 'yjs';
+import { inkOnDark, markerOnDark } from '../ink/shade.ts';
 import { TAGS, type Tag } from '../pages/tags.ts';
 
 /** Fonts that every device has, apart from the app's own. */
@@ -57,7 +58,7 @@ const TextStyle = Mark.create({
       color: {
         default: null,
         parseHTML: (el) => el.dataset.color ?? pastedInk(el.style.color),
-        renderHTML: ({ color }) => (color ? { 'data-color': color, style: `color:${color}` } : {}),
+        renderHTML: ({ color }) => (color ? { 'data-color': color, style: `color:${color};--on-dark:${inkOnDark(color)}` } : {}),
       },
       size: {
         default: null,
@@ -92,7 +93,7 @@ const Highlight = Mark.create({
           // Text is dark, so what is behind it has to be light.
           return hex && lightness(hex) > 0.6 ? hex : '#ffe169';
         },
-        renderHTML: ({ color }) => ({ 'data-color': color, style: `background-color:${color}` }),
+        renderHTML: ({ color }) => ({ 'data-color': color, style: `background-color:${color};--on-dark:${markerOnDark(color)}` }),
       },
     };
   },

@@ -1,18 +1,23 @@
 import {
-  ChevronDown, ChevronLeft, ChevronRight, Ellipsis, FileUp, FolderPlus, Plus, RotateCcw, Search, StickyNote, Trash2,
+  ChevronDown, ChevronLeft, ChevronRight, Ellipsis, FileUp, Folder, FolderPlus, House, NotebookText, Plus, RotateCcw, Search,
+  Settings as Gear, StickyNote, Trash2,
 } from 'lucide-react';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import darkLogo from '../assets/logo-on-dark.svg';
+import logo from '../assets/logo.svg';
 import { NOTEBOOK_COLORS, type Item, type Library, type NotebookColor } from '../library/library.ts';
 import { newPage } from '../pages/note-doc.ts';
 import { storage } from '../storage/index.ts';
-import { searchWords } from '../storage/storage.ts';
-import { searchPages, type Hit } from '../search/search.ts';
+import { colorOf, Cover } from './Cover.tsx';
 import { ItemIcon, MoveDialog } from './dialogs.tsx';
+import { HomeView } from './HomeView.tsx';
 import { ConfirmDialog, Menu, NameDialog, say } from './kit.tsx';
 import { go, pathTo, type Route } from './router.ts';
-import { getSettings } from './settings.ts';
-import { pdfState, SyncRow, useSync } from './sync-ui.tsx';
-import { loadCover, onCover } from './thumbs.ts';
+import { SearchDialog } from './SearchDialog.tsx';
+import { change, getSettings, useSettings, type Sort } from './settings.ts';
+import { SettingsView } from './SettingsView.tsx';
+import { pdfState, SyncButton, SyncRow, useSync } from './sync-ui.tsx';
+import { ago, capital } from './when.ts';
 
 type Ask =
   | { what: 'notebook' }
@@ -20,31 +25,27 @@ type Ask =
   | { what: 'rename' | 'move' | 'destroy'; item: Item }
   | { what: 'empty' };
 
-const when = (time: number) => {
-  const date = new Date(time);
-  const today = new Date();
-  if (date.toDateString() === today.toDateString()) return date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-  const year = date.getFullYear() === today.getFullYear() ? undefined : 'numeric';
-  return date.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year });
-};
+const SORTS: { id: Sort; name: string; by: (a: Item, b: Item) => number }[] = [
+  { id: 'changed', name: 'Last edited first', by: (a, b) => b.changed - a.changed },
+  { id: 'created', name: 'Newest first', by: (a, b) => b.created - a.created },
+  { id: 'name', name: 'By name', by: (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }) },
+];
 
-const colorOf = (library: Library, item: Item) => {
-  const notebook = library.path(item.id)[0] ?? item;
-  return NOTEBOOK_COLORS[notebook.color ?? 'slate'].fill;
-};
-
-export function LibraryView({ library, items, route }: { library: Library; items: Item[]; route: Route }) {
-  const [query, setQuery] = useState('');
+export function LibraryView({ library, route }: { library: Library; route: Route }) {
+  const [searching, setSearching] = useState(false);
   const [ask, setAsk] = useState<Ask | null>(null);
   const [notice, setNotice] = useState('');
   const syncing = useSync();
   const folder = route.at === 'folder' && !library.isTrashed(route.id) ? library.get(route.id) : undefined;
-  const searching = query.trim() !== '';
+  const { sort } = useSettings();
+  /** Where a note made outside any folder goes: beside the latest one. */
+  const usual = folder?.id ?? library.recent()[0]?.parent ?? library.notebooks()[0]?.id;
   const close = () => setAsk(null);
 
-  const create = (parent: string) => {
+  const create = (parent: string | undefined, name = 'Untitled note') => {
+    if (!parent) return setAsk({ what: 'notebook' });
     const { paper, size } = getSettings();
-    library.addNote(parent, 'Untitled note', [newPage(paper, size)])
+    library.addNote(parent, name, [newPage(paper, size)])
       .then((id) => go({ at: 'note', id }), (error) => setNotice(say(error)));
   };
 
@@ -75,6 +76,24 @@ export function LibraryView({ library, items, route }: { library: Library; items
     return () => clearTimeout(timer);
   }, [notice]);
 
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'k' || document.querySelector('dialog[open]')) return;
+      e.preventDefault();
+      setSearching(true);
+    };
+    addEventListener('keydown', key);
+    return () => removeEventListener('keydown', key);
+  }, []);
+
+  const pickPdfs = () => (usual ? picker.current!.click() : setAsk({ what: 'notebook' }));
+  const actions = (
+    <>
+      <button className="lined" disabled={!!adding} onClick={pickPdfs}><FileUp />Add PDF</button>
+      <button className="main" onClick={() => create(usual)}><Plus />New note</button>
+    </>
+  );
+
   const options = (item: Item) => (closeMenu: () => void) => {
     const row = (name: string, act: () => void) => <button className="row" onClick={() => { closeMenu(); act(); }}>{name}</button>;
     return (
@@ -97,23 +116,26 @@ export function LibraryView({ library, items, route }: { library: Library; items
   };
 
   let content: ReactNode;
-  if (searching) content = <Results library={library} items={items} query={query} />;
+  if (route.at === 'settings') content = <SettingsView library={library} section={route.section} />;
   else if (route.at === 'trash') content = <Trash library={library} onAsk={setAsk} />;
   else if (folder) {
     const inside = library.inside(folder.id);
     const folders = inside.filter((i) => i.type === 'folder');
-    const notes = inside.filter((i) => i.type !== 'folder');
+    const order = SORTS.find((o) => o.id === sort) ?? SORTS[0]!;
+    const notes = inside.filter((i) => i.type !== 'folder').sort(order.by);
     content = (
       <>
         <header className="content-head">
-          <nav aria-label="Folders above this one">
-            {library.path(folder.id).map((f) => <a key={f.id} href={pathTo({ at: 'folder', id: f.id })}>{f.name}<ChevronRight /></a>)}
-          </nav>
-          <h1><a className="up icon" aria-label="Back" href={pathTo(folder.parent ? { at: 'folder', id: folder.parent } : { at: 'home' })}><ChevronLeft /></a>{folder.name}</h1>
+          {folder.parent !== null && (
+            <nav aria-label="Folders above this one">
+              {library.path(folder.id).map((f) => <a key={f.id} href={pathTo({ at: 'folder', id: f.id })}>{f.name}<ChevronRight /></a>)}
+            </nav>
+          )}
+          <h1 className="place"><a className="up icon" aria-label="Back" href={pathTo(folder.parent ? { at: 'folder', id: folder.parent } : { at: 'notebooks' })}><ChevronLeft /></a>
+            <Spine color={colorOf(library, folder)} /><span>{folder.name}</span></h1>
           <div className="head-actions">
-            <button onClick={() => setAsk({ what: 'folder', parent: folder.id })}><FolderPlus />New folder</button>
-            <button disabled={!!adding} onClick={() => picker.current!.click()}><FileUp />Add PDF</button>
-            <button className="main" onClick={() => create(folder.id)}><Plus />New note</button>
+            <button className="lined" onClick={() => setAsk({ what: 'folder', parent: folder.id })}><FolderPlus />New folder</button>
+            {actions}
           </div>
         </header>
         {folders.length > 0 && (
@@ -121,21 +143,29 @@ export function LibraryView({ library, items, route }: { library: Library; items
             {folders.map((f) => (
               <li key={f.id}>
                 <a href={pathTo({ at: 'folder', id: f.id })} style={{ '--c': colorOf(library, f) } as CSSProperties}>
-                  <span className="tab" />{f.name}<span className="note">{library.inside(f.id).length}</span>
+                  <Folder />{f.name}<span className="note">{library.count(f.id)}</span>
                 </a>
                 <Menu label={`${f.name} options`} face={<Ellipsis />}>{options(f)}</Menu>
               </li>
             ))}
           </ul>
         )}
+        {notes.length > 0 && (
+          <div className="notes-head">
+            <h2>Notes</h2>
+            <Menu label="Order of the notes" className="sort" face={<>{order.name}<ChevronDown /></>}>
+              {(closeMenu) => SORTS.map((o) => <button key={o.id} className="row" aria-pressed={o.id === order.id} onClick={() => { closeMenu(); change({ sort: o.id }); }}>{o.name}</button>)}
+            </Menu>
+          </div>
+        )}
         <ul className="notes">
           {notes.map((n) => (
             <li key={n.id}>
               <a href={pathTo({ at: 'note', id: n.id })}>
-                <Cover item={n} />
+                <Cover item={n} badge />
                 <span className="name">{n.name}</span>
               </a>
-              <div className="under"><span className="note">{pdfState(n, syncing) || `${n.type === 'pdf' ? 'PDF, ' : ''}${when(n.changed)}`}</span>
+              <div className="under"><span className="note">{pdfState(n, syncing) || (n.type === 'pdf' ? `PDF, ${ago(sort === 'created' ? n.created : n.changed)}` : capital(ago(sort === 'created' ? n.created : n.changed)))}</span>
                 <Menu label={`${n.name} options`} face={<Ellipsis />}>{options(n)}</Menu></div>
             </li>
           ))}
@@ -144,47 +174,63 @@ export function LibraryView({ library, items, route }: { library: Library; items
           <div className="empty">
             <p>This {folder.parent ? 'folder' : 'notebook'} is empty.</p>
             <button className="main" onClick={() => create(folder.id)}><StickyNote />Write your first note here</button>
-            <button disabled={!!adding} onClick={() => picker.current!.click()}><FileUp />Add a PDF</button>
+            <button className="lined" disabled={!!adding} onClick={pickPdfs}><FileUp />Add a PDF</button>
           </div>
         )}
       </>
     );
   } else {
-    content = <div className="empty"><p>Choose a notebook to see what is in it.</p></div>;
+    content = <HomeView library={library} options={options} actions={actions} onNotebook={() => setAsk({ what: 'notebook' })} />;
   }
 
+  const here = (at: Route['at']) => (route.at === at ? 'page' as const : undefined);
+  const home = route.at === 'home';
+  const tab = (now: boolean, Face: typeof House, name: string, to: Route) => (
+    <a aria-current={now ? 'page' : undefined} href={pathTo(to)}><span><Face /></span>{name}</a>
+  );
+
   return (
-    <div className={`library ${folder || searching || route.at === 'trash' ? 'inside' : 'outside'}`}>
+    <div className={`library at-${route.at}`}>
       <aside className="sidebar">
-        <p className="brand"><img src="/icon.svg" alt="" width="30" height="30" />NoteSparrow</p>
-        <label className="search"><Search />
-          <input type="search" placeholder="Search notes and PDFs" aria-label="Search notes and PDFs" value={query} onChange={(e) => setQuery(e.target.value)} />
-        </label>
+        <a className="brand" href={pathTo({ at: 'home' })} aria-label="NoteSparrow, home"><img className="on-light" src={logo} alt="" /><img className="on-dark" src={darkLogo} alt="" /></a>
+        <button className="search-button" onClick={() => setSearching(true)}><Search />Search<span className="key">Ctrl K</span></button>
+        <a className="row home-row" aria-current={home ? 'page' : undefined} href={pathTo({ at: 'home' })}><House />Home</a>
         <nav aria-label="Notebooks">
+          <div className="tree-head"><h2>Notebooks</h2><button className="icon" aria-label="New notebook" title="New notebook" onClick={() => setAsk({ what: 'notebook' })}><Plus /></button></div>
           <ul className="tree">
-            {library.notebooks().map((n) => <Branch key={n.id} library={library} item={n} current={searching ? undefined : folder?.id} options={options} onPick={() => setQuery('')} />)}
+            {library.notebooks().map((n) => <Branch key={n.id} library={library} item={n} current={folder?.id} options={options} />)}
           </ul>
-          <button className="row new" onClick={() => setAsk({ what: 'notebook' })}><Plus />New notebook</button>
         </nav>
-        <div>
-          <SyncRow library={library} />
-          <a className="row bin" aria-current={route.at === 'trash' && !searching ? 'page' : undefined} href={pathTo({ at: 'trash' })} onClick={() => setQuery('')}><Trash2 />Trash</a>
+        <div className="sidebar-foot">
+          <SyncRow on={route.at === 'settings' && route.section === 'sync'} />
+          <a className="row" aria-current={here('trash')} href={pathTo({ at: 'trash' })}><Trash2 />Trash</a>
+          <a className="row gear-row" aria-current={route.at === 'settings' && route.section !== 'sync' ? 'page' : undefined} href={pathTo({ at: 'settings' })}><Gear />Settings</a>
         </div>
       </aside>
       <main className="content"
-        onDragOver={(e) => { if (folder && e.dataTransfer.types.includes('Files')) e.preventDefault(); }}
+        onDragOver={(e) => { if (usual && e.dataTransfer.types.includes('Files')) e.preventDefault(); }}
         onDrop={(e) => {
-          if (!folder || !e.dataTransfer.files.length) return;
+          if (!usual || !e.dataTransfer.files.length) return;
           e.preventDefault();
-          if (!adding) void addPdfs([...e.dataTransfer.files], folder.id);
-        }}>{content}</main>
+          if (!adding) void addPdfs([...e.dataTransfer.files], usual);
+        }}>
+        {home && <div className="phone-top"><img className="on-light" src={logo} alt="NoteSparrow" /><img className="on-dark" src={darkLogo} alt="NoteSparrow" /><SyncButton library={library} /></div>}
+        {content}
+      </main>
+      {(home || folder) && <button className="main round" aria-label="New note" title="New note" onClick={() => create(usual)}><Plus /></button>}
+      <nav className="tabbar" aria-label="Main">
+        {tab(home, House, 'Home', { at: 'home' })}
+        {tab(route.at === 'notebooks' || route.at === 'folder' || route.at === 'trash', NotebookText, 'Notebooks', { at: 'notebooks' })}
+        <button onClick={() => setSearching(true)}><span><Search /></span>Search</button>
+        {tab(route.at === 'settings', Gear, 'Settings', { at: 'settings' })}
+      </nav>
       <input ref={picker} type="file" accept="application/pdf,.pdf" multiple hidden onChange={(e) => {
         const files = [...e.target.files!];
         e.target.value = '';
-        if (files.length && folder) void addPdfs(files, folder.id);
+        if (files.length && usual) void addPdfs(files, usual);
       }} />
+      {searching && <SearchDialog library={library} onClose={() => setSearching(false)} onPdf={pickPdfs} onNote={(name) => create(usual, name || undefined)} />}
       {adding && <p className="notice" role="status">{adding}</p>}
-
       {notice && <p className="notice" role="alert">{notice}</p>}
       {ask?.what === 'notebook' && <NameDialog title="New notebook" action="Create" onClose={close} onDone={(name) => {
         const colors = Object.keys(NOTEBOOK_COLORS) as NotebookColor[];
@@ -210,8 +256,8 @@ export function LibraryView({ library, items, route }: { library: Library; items
   );
 }
 
-function Branch({ library, item, current, options, onPick }: {
-  library: Library; item: Item; current?: string; options: (item: Item) => (close: () => void) => ReactNode; onPick: () => void;
+function Branch({ library, item, current, options }: {
+  library: Library; item: Item; current?: string; options: (item: Item) => (close: () => void) => ReactNode;
 }) {
   const folders = library.inside(item.id).filter((i) => i.type === 'folder');
   const holds = current !== undefined && library.path(current).some((f) => f.id === item.id);
@@ -225,102 +271,41 @@ function Branch({ library, item, current, options, onPick }: {
             {open ? <ChevronDown /> : <ChevronRight />}
           </button>
         ) : <span className="caret" />}
-        <a href={pathTo({ at: 'folder', id: item.id })} onClick={onPick}>
-          {item.parent === null && <span className="spine" style={{ background: NOTEBOOK_COLORS[item.color ?? 'slate'].fill }} />}
+        <a href={pathTo({ at: 'folder', id: item.id })}>
+          {item.parent === null && <Spine color={colorOf(library, item)} />}
           <span className="name">{item.name}</span>
         </a>
         <Menu label={`${item.name} options`} face={<Ellipsis />}>{options(item)}</Menu>
       </div>
       {open && folders.length > 0 && (
-        <ul>{folders.map((f) => <Branch key={f.id} library={library} item={f} current={current} options={options} onPick={onPick} />)}</ul>
+        <ul>{folders.map((f) => <Branch key={f.id} library={library} item={f} current={current} options={options} />)}</ul>
       )}
     </li>
   );
 }
 
-function Cover({ item }: { item: Item }) {
-  const [url, setUrl] = useState('');
-  useEffect(() => {
-    let last = '';
-    let gone = false;
-    const show = () => void loadCover(item.id).then((blob) => {
-      if (gone || !blob) return;
-      URL.revokeObjectURL(last);
-      setUrl(last = URL.createObjectURL(blob));
-    }).catch(console.warn);
-    show();
-    const stop = onCover(item.id, show);
-    return () => {
-      gone = true;
-      stop();
-      URL.revokeObjectURL(last);
-    };
-  }, [item.id]);
-  return <span className={`cover ${item.type}`}>{url ? <img src={url} alt="" /> : <span className="plain" />}</span>;
-}
+/** A notebook seen standing on a shelf. */
+const Spine = ({ color }: { color: string }) => <span className="spine" style={{ '--c': color } as CSSProperties} />;
 
 function Trash({ library, onAsk }: { library: Library; onAsk: (ask: Ask) => void }) {
   const items = library.trash();
   return (
     <>
       <header className="content-head">
-        <h1><a className="up icon" aria-label="Back" href={pathTo({ at: 'home' })}><ChevronLeft /></a>Trash</h1>
-        {items.length > 0 && <div className="head-actions"><button onClick={() => onAsk({ what: 'empty' })}>Empty trash…</button></div>}
+        <h1><a className="up icon" aria-label="Back" href={pathTo({ at: 'notebooks' })}><ChevronLeft /></a>Trash</h1>
+        {items.length > 0 && <div className="head-actions"><button className="lined" onClick={() => onAsk({ what: 'empty' })}>Empty trash…</button></div>}
       </header>
       {items.length ? (
         <ul className="rows">
           {items.map((i) => (
             <li key={i.id}>
-              <ItemIcon item={i} /><span className="name">{i.name}</span><span className="note">Deleted {when(i.trashed!)}</span>
-              <button onClick={() => library.restore(i.id)}><RotateCcw />Restore</button>
-              <button onClick={() => onAsk({ what: 'destroy', item: i })}>Delete…</button>
+              <ItemIcon item={i} /><span className="name">{i.name}</span><span className="note">Deleted {ago(i.trashed!)}</span>
+              <button className="lined" onClick={() => library.restore(i.id)}><RotateCcw />Restore</button>
+              <button className="lined" onClick={() => onAsk({ what: 'destroy', item: i })}>Delete…</button>
             </li>
           ))}
         </ul>
       ) : <div className="empty"><p>The trash is empty.</p></div>}
-    </>
-  );
-}
-
-function Results({ library, items, query }: { library: Library; items: Item[]; query: string }) {
-  const [hits, setHits] = useState<Hit[] | null>(null);
-  const [problem, setProblem] = useState('');
-  useEffect(() => {
-    let old = false;
-    setHits(null);
-    const timer = setTimeout(() => {
-      searchPages(library, storage, query).then((h) => { if (!old) setHits(h); }, (e) => { if (!old) setProblem(say(e)); });
-    }, 200);
-    return () => { old = true; clearTimeout(timer); };
-  }, [query]);
-  const words = searchWords(query);
-  const named = items.filter((i) => words.every((w) => i.name.toLowerCase().includes(w)) && !library.isTrashed(i.id)).slice(0, 20);
-  return (
-    <>
-      <header className="content-head"><h1>Results for “{query.trim()}”</h1></header>
-      {problem && <p role="alert">{problem}</p>}
-      {named.length > 0 && (
-        <ul className="rows">
-          {named.map((i) => (
-            <li key={i.id}><a href={pathTo(i.type === 'folder' ? { at: 'folder', id: i.id } : { at: 'note', id: i.id })}>
-              <ItemIcon item={i} /><span className="name">{i.name}</span>
-              <span className="note">{library.path(i.id).map((f) => f.name).join(' / ')}</span>
-            </a></li>
-          ))}
-        </ul>
-      )}
-      {hits && hits.length > 0 && (
-        <ul className="rows hits">
-          {hits.map((h) => (
-            <li key={h.item.id + h.page + h.source}><a href={pathTo({ at: 'note', id: h.item.id, page: h.page, find: query.trim() })}>
-              <ItemIcon item={h.item} />
-              <span className="hit"><span className="name">{h.item.name}{h.number ? `, page ${h.number}` : ''}</span>
-                <span className="snippet">{h.before}<mark>{h.match}</mark>{h.after}</span></span>
-            </a></li>
-          ))}
-        </ul>
-      )}
-      {hits && !hits.length && !named.length && <div className="empty"><p>Nothing found. Search looks at names, typed text and the words in PDFs, but not at handwriting.</p></div>}
     </>
   );
 }

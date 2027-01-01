@@ -1,17 +1,19 @@
 import { boxesTouch, type Box, type Size } from './geometry.ts';
+import { inkOnDark, markerOnDark, paperShown } from './shade.ts';
 import { strokeWidth, type InkStroke } from './stroke.ts';
-import { paperColors, paperLines, type Paper } from '../pages/paper.ts';
+import { paperLines, type Paper } from '../pages/paper.ts';
 
 type Ctx = CanvasRenderingContext2D;
 
 /** Set colours and blending for a stroke. Undo with ctx.restore(). */
-export function useInk(ctx: Ctx, s: InkStroke): void {
+export function useInk(ctx: Ctx, s: InkStroke, dark = false): void {
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  ctx.strokeStyle = ctx.fillStyle = s.color;
+  const marker = s.kind === 'highlighter';
+  ctx.strokeStyle = ctx.fillStyle = !dark ? s.color : marker ? markerOnDark(s.color) : inkOnDark(s.color);
   // Darken keeps whichever is darker, so ink shows through a highlighter, and a highlighter that
-  // crosses itself does not get darker there.
-  ctx.globalCompositeOperation = s.kind === 'highlighter' ? 'darken' : 'source-over';
+  // crosses itself does not get darker there. On dark paper the same goes for lighter.
+  ctx.globalCompositeOperation = !marker ? 'source-over' : dark ? 'lighten' : 'darken';
 }
 
 /** Draw the part of the line that became final when point i arrived. */
@@ -51,9 +53,9 @@ export function drawTail(ctx: Ctx, s: InkStroke): void {
   ctx.stroke();
 }
 
-export function drawStroke(ctx: Ctx, s: InkStroke): void {
+export function drawStroke(ctx: Ctx, s: InkStroke, dark = false): void {
   ctx.save();
-  useInk(ctx, s);
+  useInk(ctx, s, dark);
   if (s.kind === 'fountain') {
     for (let i = 0; i < s.points.length; i++) drawSegment(ctx, s, i);
     drawTail(ctx, s);
@@ -77,8 +79,8 @@ export function drawStroke(ctx: Ctx, s: InkStroke): void {
   ctx.restore();
 }
 
-export function drawPaper(ctx: Ctx, paper: Paper, page: Size, area?: Box): void {
-  const { fill, line } = paperColors(paper);
+export function drawPaper(ctx: Ctx, paper: Paper, page: Size, area?: Box, dark = false): void {
+  const { fill, line } = paperShown(paper, dark);
   ctx.fillStyle = fill;
   ctx.fillRect(0, 0, page.w, page.h);
   const { lines, dots } = paperLines(paper, page, area);
@@ -93,6 +95,6 @@ export function drawPaper(ctx: Ctx, paper: Paper, page: Size, area?: Box): void 
   for (const [x, y] of dots) ctx.fillRect(x - 1, y - 1, 2, 2);
 }
 
-export function drawInk(ctx: Ctx, strokes: Iterable<InkStroke>, area?: Box): void {
-  for (const s of strokes) if (!area || boxesTouch(s.box, area)) drawStroke(ctx, s);
+export function drawInk(ctx: Ctx, strokes: Iterable<InkStroke>, area?: Box, dark = false): void {
+  for (const s of strokes) if (!area || boxesTouch(s.box, area)) drawStroke(ctx, s, dark);
 }

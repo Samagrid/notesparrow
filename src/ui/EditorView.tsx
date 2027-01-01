@@ -18,37 +18,31 @@ import type { Template } from '../pages/templates.ts';
 import type { PdfPages } from '../pdf/pdf-pages.ts';
 import { quiet } from '../pdf/quiet.ts';
 import { storage } from '../storage/index.ts';
+import { placeOf } from './Cover.tsx';
 import { ExportDialog } from './ExportDialog.tsx';
 import { FindPanel } from './FindPanel.tsx';
 import {
   copied, GoDialog, LinkDialog, linkTo, PaperDialog, TemplateDialog, WebLinkDialog, type PageLink,
 } from './dialogs.tsx';
 import { dateNow, InsertMenu, timeNow, type Inserts } from './InsertMenu.tsx';
-import { Menu, say } from './kit.tsx';
+import { Menu, say, Switch } from './kit.tsx';
 import { openOutside } from './outside.ts';
 import { PagesPanel } from './PagesPanel.tsx';
 import { PictureFrame } from './PictureFrame.tsx';
 import { PictureLayer, picturesOn, preparePicture } from './pictures.ts';
+import { keepPlace, placeIn } from './places.ts';
 import { go, pathTo, type Route } from './router.ts';
 import { change, getSettings, useSettings } from './settings.ts';
 import { TagsPanel } from './TagsPanel.tsx';
 import { insertTable, tableOf, textSchema, type Picked } from './text-kit.ts';
 import { TextBar } from './TextBar.tsx';
+import { onShade } from './theme.ts';
 import { lined, lineOf, onLines, TextBoxes, type Focused } from './TextBoxes.tsx';
 import { PdfOnItsWay, SyncButton, useSync } from './sync-ui.tsx';
-import { drawPage, loadCover, saveCover } from './thumbs.ts';
+import { COVER_WIDTH, loadCover, saveCovers } from './thumbs.ts';
 import { colorsFor, Swatches, ToolTray } from './ToolTray.tsx';
 
 type NoteRoute = Extract<Route, { at: 'note' }>;
-
-const PLACES = 'notesparrow.places';
-const places = (): Record<string, string> => {
-  try {
-    return JSON.parse(localStorage.getItem(PLACES) ?? '{}');
-  } catch {
-    return {};
-  }
-};
 
 /** Opens the note, then shows it. */
 export function EditorView({ library, item, route }: { library: Library; item: Item; route: NoteRoute }) {
@@ -189,19 +183,20 @@ function OpenNote({ library, item, route, session }: { library: Library; item: I
 
   useEffect(() => {
     if (!view) return;
-    const page = route.page ?? places()[item.id];
+    const page = route.page ?? placeIn(item.id);
     if (page) view.goTo(page);
     if (route.find) setFind(route.find);
   }, [view, route]);
 
   useEffect(() => {
-    if (current) localStorage.setItem(PLACES, JSON.stringify({ ...places(), [item.id]: current }));
+    if (current) keepPlace(item.id, current);
   }, [current]);
 
   useEffect(() => {
     if (!view) return;
     Object.assign(view, {
       tool, figure: settings.shape, eraser: settings.eraser, fingerDraws: settings.fingerDraws,
+      buttonErases: settings.buttonErases, straightens: settings.straightens,
       pen: settings.pens[settings.pen] ?? settings.pens[0],
     });
     if (tool === 'lasso') return;
@@ -209,19 +204,19 @@ function OpenNote({ library, item, route, session }: { library: Library; item: I
     setPicked(null);
   }, [view, tool, settings]);
 
+  useEffect(() => onShade(() => view?.refresh()), [view]);
+
   // Keep the library's picture of the first page up to date.
   useEffect(() => {
     const cover = async () => {
       void session.index();
       const first = session.note.pages()[0];
       if (!first || (!session.changed && await loadCover(item.id))) return;
-      const behind = first.pdf ? await pdfNow.current?.small(first.pdf, 480) : undefined;
+      const behind = first.pdf ? await pdfNow.current?.small(first.pdf, COVER_WIDTH) : undefined;
       if (first.pdf && !behind) return;
       session.changed = false;
-      const canvas = document.createElement('canvas');
       const doc = await session.page(first.id);
-      drawPage(canvas, first, doc, 480, behind, await picturesOn(doc, storage));
-      await saveCover(item.id, canvas);
+      await saveCovers(item.id, first, doc, await picturesOn(doc, storage), behind);
     };
     const save = () => { lastCover.current = cover().catch(console.error); };
     const hidden = () => { if (document.hidden) save(); };
@@ -542,30 +537,34 @@ function OpenNote({ library, item, route, session }: { library: Library; item: I
   const sizeNow = page && (Object.keys(PAGE_SIZES) as PageSize[]).find((s) => PAGE_SIZES[s].w === page.w && PAGE_SIZES[s].h === page.h);
 
   return (
-    <div className={`editor tool-${tool} ${settings.showPages ? 'with-pages' : ''} ${find !== null || tags ? 'with-find' : ''} ${full ? 'full' : ''}`}>
+    <div className={`editor tool-${tool} ${settings.showPages ? 'with-pages' : ''} ${find !== null || tags ? 'with-find' : ''} ${full ? 'full' : ''} dock-${settings.dock}`}>
       <header className="top-bar">
         <div className="title">
           <button className="icon" aria-label="Back to the notebook" title="Back to the notebook" onClick={() => go({ at: 'folder', id: item.parent! })}><ChevronLeft /></button>
-          <input aria-label="Name" key={item.name} defaultValue={item.name} maxLength={200}
-            onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
-            onBlur={(e) => {
-              const name = e.target.value.trim();
-              if (!name) e.target.value = item.name;
-              else if (name !== item.name) library.update(item.id, { name });
-            }} />
+          <div className="title-words">
+            <input aria-label="Name" key={item.name} defaultValue={item.name} maxLength={200}
+              onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+              onBlur={(e) => {
+                const name = e.target.value.trim();
+                if (!name) e.target.value = item.name;
+                else if (name !== item.name) library.update(item.id, { name });
+              }} />
+            <span className="note">{placeOf(library, item)}</span>
+            <button className="page-now" aria-label={`Page ${number} of ${pages.length}. Go to a page`} onClick={() => setDialog('go')}>{number} / {pages.length}</button>
+          </div>
         </div>
         <ToolTray tool={tool} held={held} onTool={setTool} />
         <div className="right">
           <SyncButton library={library} />
-<InsertMenu insert={insert} />
+          <InsertMenu insert={insert} />
           <button className="icon" aria-label="Undo" title="Undo" disabled={!history.canUndo} onClick={() => history.undo()}><Undo2 /></button>
           <button className="icon" aria-label="Redo" title="Redo" disabled={!history.canRedo} onClick={() => history.redo()}><Redo2 /></button>
           <button className="icon roomy" aria-label="Find" title="Find" aria-pressed={find !== null} onClick={() => openFind(find === null)}><Search /></button>
           <button className="icon roomy" aria-label="Pages" title="Pages" aria-pressed={settings.showPages} onClick={() => change({ showPages: !settings.showPages })}><Files /></button>
           <Menu label="More" face={<EllipsisVertical />}>
             {(close) => {
-              const row = (Face: typeof Plus, name: string, act: () => void, off = false) => (
-                <button className="row" disabled={off} onClick={() => { close(); act(); }}><Face />{name}</button>
+              const row = (Face: typeof Plus, name: string, act: () => void, off = false, press = '') => (
+                <button className="row" disabled={off} onClick={() => { close(); act(); }}><Face />{name}{press && <span className="press">{press}</span>}</button>
               );
               return (
                 <>
@@ -576,12 +575,12 @@ function OpenNote({ library, item, route, session }: { library: Library; item: I
                     {row(Files, 'Pages', () => change({ showPages: !settings.showPages }))}
                   </div>
                   {row(Tags, 'Tags', () => { setFind(null); setTags(true); })}
-                  {row(Maximize, 'Full page view', () => setFull(true))}
+                  {row(Maximize, 'Full page view', () => setFull(true), false, 'F11')}
                   {row(Copy, 'Copy link to this page', () => page && copyLink(page))}
                   {row(ClipboardPaste, 'Paste ink', () => { setTool('lasso'); view?.paste(); }, !view?.canPaste)}
                   {row(FileDown, 'Save as PDF…', () => setDialog('export'), absent)}
-                  <label className="row switch"><Hand />Draw with a finger
-                    <input type="checkbox" checked={settings.fingerDraws} onChange={(e) => change({ fingerDraws: e.target.checked })} />
+                  <label className="row"><Hand />Draw with a finger
+                    <Switch label="Draw with a finger" on={settings.fingerDraws} onChange={(fingerDraws) => change({ fingerDraws })} />
                   </label>
                 </>
               );

@@ -36,9 +36,16 @@ export function Menu({ label, className = 'icon', face, children, align = 'end',
       const b = button.current!.getBoundingClientRect();
       const { offsetWidth: w, offsetHeight: h } = p;
       const left = align === 'end' ? b.right - w : align === 'start' ? b.left : (b.left + b.right - w) / 2;
-      const below = b.bottom + 6 + h <= innerHeight - 8;
-      p.style.left = `${Math.max(8, Math.min(innerWidth - 8 - w, left))}px`;
-      p.style.top = `${Math.max(8, below ? b.bottom + 6 : b.top - 6 - h)}px`;
+      // The chosen pen sticks out, and should stay in sight.
+      const gap = button.current!.classList.contains('tool') ? 34 : 8;
+      const below = b.bottom + gap + h <= innerHeight - 8;
+      const side = button.current!.closest('.dock-left, .dock-right') && button.current!.closest('.tray') && innerWidth > 860;
+      const x = !side ? left : b.left < innerWidth / 2 ? b.right + gap : b.left - gap - w;
+      const y = side ? Math.min(innerHeight - 8 - h, b.top - 12) : below ? b.bottom + gap : b.top - gap - h;
+      p.style.left = `${Math.max(8, Math.min(innerWidth - 8 - w, x))}px`;
+      p.style.top = `${Math.max(8, y)}px`;
+      // It grows out of its button.
+      p.style.transformOrigin = `${b.left + b.width / 2 - p.offsetLeft}px ${b.top + b.height / 2 - p.offsetTop}px`;
     };
     place();
     const resized = new ResizeObserver(place);
@@ -123,6 +130,21 @@ export function ConfirmDialog({ title, children, action, onDone, onClose }: {
     </Dialog>
   );
 }
+
+/** A few short choices in one track, where the chosen one is raised. */
+export function Segments<T extends string>({ label, value, options, onChange }: {
+  label: string; value: T; options: { id: T; name: string }[]; onChange: (value: T) => void;
+}) {
+  return (
+    <div className="segments" role="group" aria-label={label}>
+      {options.map((o) => <button key={o.id} type="button" aria-pressed={o.id === value} onClick={() => onChange(o.id)}>{o.name}</button>)}
+    </div>
+  );
+}
+
+export const Switch = ({ label, on, onChange }: { label: string; on: boolean; onChange: (on: boolean) => void }) => (
+  <input type="checkbox" role="switch" className="switch" aria-label={label} checked={on} onChange={(e) => onChange(e.target.checked)} />
+);
 
 /** One choice from a few, shown side by side. */
 export function Choice<T extends string>({ label, value, options, onChange }: {

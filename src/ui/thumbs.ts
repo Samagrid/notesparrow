@@ -1,4 +1,5 @@
 import { drawInk, drawPaper } from '../ink/draw.ts';
+import { inkOnDark } from '../ink/shade.ts';
 import { joinBoxes, type Box } from '../ink/geometry.ts';
 import { plainText, type PageDoc } from '../pages/page-doc.ts';
 import { gapOf, isCanvas } from '../pages/paper.ts';
@@ -7,10 +8,10 @@ import { drawPictures } from './pictures.ts';
 
 const TEXT = '18px "Atkinson Hyperlegible Next Variable", sans-serif';
 
-/** Draw a small picture of a page. `behind` draws the PDF page, if there is one. */
+/** Draw a small picture of a page. `behind` draws the PDF page, if there is one. PDF pages are never dark. */
 export function drawPage(
   canvas: HTMLCanvasElement, page: Page, doc: PageDoc | undefined, width: number, behind?: CanvasImageSource,
-  images: Map<string, CanvasImageSource> = new Map(),
+  images: Map<string, CanvasImageSource> = new Map(), dark = false,
 ): void {
   const strokes = doc?.strokes() ?? [];
   const pictures = doc?.pictures() ?? [];
@@ -33,11 +34,11 @@ export function drawPage(
   else if (page.pdf) {
     ctx.fillStyle = '#fff';
     ctx.fillRect(0, 0, page.w, page.h);
-  } else drawPaper(ctx, page.paper, page, area);
+  } else drawPaper(ctx, page.paper, page, area, dark);
   drawPictures(ctx, pictures, images);
-  drawInk(ctx, strokes, area);
+  drawInk(ctx, strokes, area, dark);
   ctx.globalCompositeOperation = 'source-over';
-  ctx.fillStyle = '#1b2a4a';
+  ctx.fillStyle = dark ? inkOnDark('#1b2a4a') : '#1b2a4a';
   ctx.font = TEXT;
   const line = gapOf(page.paper);
   for (const box of doc?.boxes() ?? []) {
@@ -73,6 +74,23 @@ export function onCover(item: string, tell: () => void): () => void {
   const set = listeners.get(item) ?? new Set();
   listeners.set(item, set.add(tell));
   return () => set.delete(tell);
+}
+
+export const COVER_WIDTH = 480;
+/** The name that a note's dark picture is kept under. */
+export const darkCover = (item: string) => `${item}/dark`;
+
+/** Draw and keep the picture of a note's first page, light and dark, so that changing the theme is instant. */
+export async function saveCovers(
+  item: string, page: Page, doc: PageDoc, images: Map<string, CanvasImageSource>, behind?: CanvasImageSource,
+): Promise<void> {
+  const canvas = document.createElement('canvas');
+  if (!page.pdf) {
+    drawPage(canvas, page, doc, COVER_WIDTH, undefined, images, true);
+    await saveCover(darkCover(item), canvas);
+  }
+  drawPage(canvas, page, doc, COVER_WIDTH, behind, images);
+  await saveCover(item, canvas);
 }
 
 export async function saveCover(item: string, canvas: HTMLCanvasElement): Promise<void> {

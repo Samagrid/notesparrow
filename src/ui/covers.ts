@@ -4,9 +4,8 @@ import { PageDoc } from '../pages/page-doc.ts';
 import { quiet } from '../pdf/quiet.ts';
 import type { Storage } from '../storage/storage.ts';
 import { picturesOn } from './pictures.ts';
-import { coveredItems, drawPage, saveCover } from './thumbs.ts';
+import { COVER_WIDTH as WIDTH, coveredItems, darkCover, saveCovers } from './thumbs.ts';
 
-const WIDTH = 480;
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 const waiting = new Set<string>();
 let working = false;
@@ -32,16 +31,17 @@ export async function redrawCovers(library: Library, storage: Storage, items: st
 /** Notes without a picture, for example because the app was closed while it was making them. */
 export async function missingCovers(library: Library): Promise<string[]> {
   const have = await coveredItems();
-  return library.items.filter((i) => i.type !== 'folder' && !have.has(i.id)).map((i) => i.id);
+  return library.items
+    .filter((i) => i.type !== 'folder' && (!have.has(i.id) || (i.type === 'note' && !have.has(darkCover(i.id)))))
+    .map((i) => i.id);
 }
 
 async function draw(item: Item, storage: Storage): Promise<void> {
   const [first] = (await NoteDoc.open(item.id, storage)).pages();
   if (!first) return;
   const page = await PageDoc.open(first.id, storage);
-  const canvas = document.createElement('canvas');
   const images = await picturesOn(page, storage);
-  if (!first.pdf) drawPage(canvas, first, page, WIDTH, undefined, images);
+  if (!first.pdf) await saveCovers(item.id, first, page, images);
   else {
     if (!item.file || !await storage.hasFile(item.file)) return;
     const { openStored } = await import('../pdf/open.ts');
@@ -53,10 +53,9 @@ async function draw(item: Item, storage: Storage): Promise<void> {
       behind.width = WIDTH;
       behind.height = Math.ceil(viewport.height);
       await sheet.render({ canvas: behind, viewport }).promise;
-      drawPage(canvas, first, page, WIDTH, behind, images);
+      await saveCovers(item.id, first, page, images, behind);
     } finally {
       void pdf.loadingTask.destroy();
     }
   }
-  await saveCover(item.id, canvas);
 }

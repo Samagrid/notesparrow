@@ -5,8 +5,22 @@ import type { Pen } from '../ink/stroke.ts';
 import { DEFAULT_PAPER } from '../pages/note-doc.ts';
 import type { PageSize, Paper } from '../pages/paper.ts';
 
+export type Theme = 'light' | 'dark' | 'device';
+export type Accent = 'sparrow' | 'royal' | 'teal' | 'moss' | 'plum' | 'rust' | 'rose' | 'graphite';
+export type Sort = 'changed' | 'name' | 'created';
+
 /** Choices kept on this device. */
 export interface Settings {
+  theme: Theme;
+  accent: Accent;
+  /** In dark mode, show the pages dark too. */
+  darkPaper: boolean;
+  calm: boolean;
+  textSize: 'small' | 'normal' | 'large';
+  sort: Sort;
+  dock: 'left' | 'top' | 'right';
+  buttonErases: boolean;
+  straightens: boolean;
   pens: Pen[];
   pen: number;
   eraser: Eraser;
@@ -20,6 +34,15 @@ export interface Settings {
 
 const KEY = 'notesparrow.settings';
 const DEFAULTS: Settings = {
+  theme: 'device',
+  accent: 'sparrow',
+  darkPaper: true,
+  calm: false,
+  textSize: 'normal',
+  sort: 'changed',
+  dock: 'top',
+  buttonErases: true,
+  straightens: true,
   pens: [
     { kind: 'fountain', color: '#1b2a4a', width: 2.6 },
     { kind: 'ballpoint', color: '#c2333b', width: 2 },
@@ -53,7 +76,9 @@ export function change(update: Partial<Settings>): void {
   listeners.forEach((l) => l());
 }
 
-export const useSettings = () => useSyncExternalStore((l) => {
-  listeners.add(l);
-  return () => listeners.delete(l);
-}, getSettings);
+export function onSettings(tell: () => void): () => void {
+  listeners.add(tell);
+  return () => { listeners.delete(tell); };
+}
+
+export const useSettings = () => useSyncExternalStore(onSettings, getSettings);

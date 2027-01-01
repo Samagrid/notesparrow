@@ -6,13 +6,15 @@ import type { Chapter, PdfPages } from '../pdf/pdf-pages.ts';
 import { storage } from '../storage/index.ts';
 import { Menu } from './kit.tsx';
 import { picturesOn } from './pictures.ts';
+import { useShade } from './theme.ts';
 import { drawPage } from './thumbs.ts';
 
-const WIDTH = 132;
+const WIDTH = 116;
 type PageMenu = (page: Page, close: () => void) => ReactNode;
 
 const Thumb = memo(function Thumb({ page, session, pdf }: { page: Page; session: Session; pdf: PdfPages | null }) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const dark = useShade();
   useEffect(() => {
     const c = canvas.current!;
     let shown = false;
@@ -23,7 +25,7 @@ const Thumb = memo(function Thumb({ page, session, pdf }: { page: Page; session:
     const draw = async () => {
       const doc = session.pages.get(page.id);
       images = doc && await picturesOn(doc, storage);
-      if (shown) drawPage(c, page, doc, WIDTH * 2, picture, images);
+      if (shown) drawPage(c, page, doc, WIDTH * 2, picture, images, dark && !page.pdf);
     };
     const later = () => {
       clearTimeout(timer);
@@ -56,7 +58,7 @@ const Thumb = memo(function Thumb({ page, session, pdf }: { page: Page; session:
       clearTimeout(timer);
       stop();
     };
-  }, [page.id, page.w, page.h, page.pdf, page.paper.style, page.paper.gap, page.paper.color, page.paper.lines, pdf]);
+  }, [page.id, page.w, page.h, page.pdf, page.paper.style, page.paper.gap, page.paper.color, page.paper.lines, pdf, dark]);
   return <canvas ref={canvas} style={{ aspectRatio: `${page.w} / ${Math.min(page.h, page.w * 1.42)}` }} />;
 });
 

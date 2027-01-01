@@ -4,6 +4,7 @@ import android.graphics.Color
 import android.os.Bundle
 import android.os.Process
 import android.view.MotionEvent
+import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import androidx.activity.SystemBarStyle
 import androidx.activity.addCallback
@@ -18,9 +19,7 @@ class MainActivity : TauriActivity() {
     // a window that was just opened again in a new process, so a second one simply asks for that.
     if (hasOpened && savedInstanceState == null) endProcess()
     hasOpened = true
-    // The app is always light for now, so the status bar needs dark icons.
-    val light = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
-    enableEdgeToEdge(light, light)
+    showBars(getPreferences(MODE_PRIVATE).getBoolean(DARK, false))
     // Used when the page has nowhere to go back to. A note that was reopened at the start still
     // closes first. After that, this keeps the app ready instead of closing it.
     onBackPressedDispatcher.addCallback(this) {
@@ -37,6 +36,24 @@ class MainActivity : TauriActivity() {
     // Android's text size setting would also change the text on the pages, which then leaves its
     // ruled lines and breaks in other places than on the user's other devices.
     webView.settings.textZoom = 100
+    webView.addJavascriptInterface(Bars(), "AndroidBars")
+  }
+
+  /** The icons in the status bar have to suit the app's theme, which may differ from Android's. */
+  private fun showBars(dark: Boolean) {
+    val style = if (dark) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+    enableEdgeToEdge(style, style)
+    // Behind the page, and so what shows while the app starts.
+    window.decorView.setBackgroundColor(Color.parseColor(if (dark) "#17102B" else "#FBFAFD"))
+  }
+
+  /** What the page can ask for. It only ever sets these colours. */
+  private inner class Bars {
+    @JavascriptInterface
+    fun dark(on: Boolean) = runOnUiThread {
+      getPreferences(MODE_PRIVATE).edit().putBoolean(DARK, on).apply()
+      showBars(on)
+    }
   }
 
   override fun onDestroy() {
@@ -68,6 +85,7 @@ class MainActivity : TauriActivity() {
   }
 
   private companion object {
+    const val DARK = "dark"
     var hasOpened = false
   }
 }

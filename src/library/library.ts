@@ -5,12 +5,12 @@ import type { Storage } from '../storage/storage.ts';
 
 export type NotebookColor = 'navy' | 'wing' | 'beak' | 'moss' | 'berry' | 'slate';
 export const NOTEBOOK_COLORS: Record<NotebookColor, { name: string; fill: string }> = {
-  navy: { name: 'Navy', fill: '#2c4a86' },
-  wing: { name: 'Sky', fill: '#7fa0d6' },
-  beak: { name: 'Amber', fill: '#e8a33d' },
+  navy: { name: 'Blue', fill: '#3554c8' },
+  wing: { name: 'Sky', fill: '#5f97dc' },
+  beak: { name: 'Amber', fill: '#eba338' },
   moss: { name: 'Moss', fill: '#5f8a5b' },
   berry: { name: 'Berry', fill: '#b0486b' },
-  slate: { name: 'Slate', fill: '#76849a' },
+  slate: { name: 'Slate', fill: '#6d7a92' },
 };
 
 interface ItemInfo {
@@ -101,6 +101,18 @@ export class Library extends SavedDoc {
       at = folder.parent;
     }
     return path;
+  }
+
+  /** How many notes and PDFs are in a folder, at any depth. */
+  count(id: string): number {
+    let n = 0;
+    for (const i of this.inside(id)) n += i.type === 'folder' ? this.count(i.id) : 1;
+    return n;
+  }
+
+  /** Notes and PDFs, the latest first. */
+  recent(): Item[] {
+    return this.items.filter((i) => i.type !== 'folder' && !this.isTrashed(i.id)).sort((a, b) => b.changed - a.changed);
   }
 
   /** In the trash itself, or inside something that is. */

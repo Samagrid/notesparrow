@@ -1,8 +1,9 @@
-import { Cloud, CloudAlert, CloudCheck, CloudOff, CloudSync } from 'lucide-react';
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { Cloud, CloudAlert, CloudCheck, CloudOff, CloudSync, LogOut, RefreshCw } from 'lucide-react';
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { Item, Library } from '../library/library.ts';
 import { sync, type SyncStatus } from '../sync/sync.ts';
 import { ConfirmDialog, Dialog, say } from './kit.tsx';
+import { pathTo } from './router.ts';
 
 export const useSync = (): SyncStatus => useSyncExternalStore(sync.subscribe, () => sync.status);
 
@@ -38,16 +39,10 @@ function Face({ status }: { status: SyncStatus }) {
   return <CloudOff />;
 }
 
-/** In the list of notebooks: how sync is going, and the way to its window. */
-export function SyncRow({ library }: { library: Library }) {
+/** In the list of notebooks: how sync is going, and the way to its settings. */
+export function SyncRow({ on }: { on: boolean }) {
   const status = useSync();
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <button className="row" onClick={() => setOpen(true)}><Face status={status} />{short(status)}</button>
-      {open && <SyncDialog library={library} onClose={() => setOpen(false)} />}
-    </>
-  );
+  return <a className="row" aria-current={on ? 'page' : undefined} href={pathTo({ at: 'settings', section: 'sync' })}><Face status={status} />{short(status)}</a>;
 }
 
 /** In the editor: the same, as a picture. Not there while sync is off. */
@@ -87,6 +82,16 @@ function explain({ state, at, message }: SyncStatus): string {
 }
 
 function SyncDialog({ library, onClose }: { library: Library; onClose: () => void }) {
+  const on = useSync().state !== 'off';
+  return (
+    <Dialog title={on ? 'Google Drive' : 'Sync with Google Drive'} onClose={onClose}>
+      <SyncControls library={library} extra={<button onClick={onClose}>Close</button>} />
+    </Dialog>
+  );
+}
+
+/** How sync is going, and everything that can be done about it. */
+export function SyncControls({ library, extra }: { library: Library; extra?: ReactNode }) {
   const status = useSync();
   const [asking, setAsking] = useState(false);
   const [stopping, setStopping] = useState(false);
@@ -106,23 +111,16 @@ function SyncDialog({ library, onClose }: { library: Library; onClose: () => voi
     }
   };
 
-  if (stopping) {
-    return (
-      <ConfirmDialog title="Stop syncing on this device?" action="Stop syncing" onClose={() => setStopping(false)}
-        onDone={() => void sync.disconnect().catch((error) => setProblem(say(error)))}>
-        Your notes stay on this device and in Google Drive. What you write here no longer reaches your other devices.
-        {status.missing.size > 0 && ` ${count(status.missing.size)} not downloaded to this device yet.`}
-      </ConfirmDialog>
-    );
-  }
   return (
-    <Dialog title={on ? 'Google Drive' : 'Sync with Google Drive'} onClose={onClose}>
+    <div className="sync-controls">
       {on ? (
-        <>
-          <p className="address">{status.address}</p>
-          <p role="status">{explain(status)}</p>
-          <Pdfs library={library} status={status} />
-        </>
+        <div className="sync-now">
+          <span className={`sync-face ${needsUser(status) ? 'wrong' : ''}`}><Face status={status} /></span>
+          <div>
+            <p role="status" className="sync-words">{explain(status)}</p>
+            <p className="note address">{status.address}</p>
+          </div>
+        </div>
       ) : (
         <>
           <p>Have the same notes on all your devices. NoteSparrow keeps them in a folder called “NoteSparrow” in your own Google Drive, and it can only see files that it put there itself.</p>
@@ -131,16 +129,24 @@ function SyncDialog({ library, onClose }: { library: Library; onClose: () => voi
       )}
       {asking && <p role="status">{sync.auth.inBrowser ? 'Finish signing in in your browser, then come back here.' : 'Waiting for Google.'}</p>}
       {problem && <p role="alert">{problem}</p>}
+      {on && <Pdfs library={library} status={status} />}
       <div className="actions">
-        {on && status.state !== 'elsewhere' && <button className="aside" onClick={() => setStopping(true)}>Stop syncing…</button>}
-        <button onClick={onClose}>Close</button>
         {!on && <button className="main" disabled={!sync.auth.ready || (asking && !sync.auth.inBrowser)} onClick={() => void connect()}>Sign in with Google</button>}
         {status.state === 'sign-in' && <button className="main" disabled={asking && !sync.auth.inBrowser} onClick={() => void connect()}>Sign in again</button>}
         {on && status.state !== 'elsewhere' && status.state !== 'sign-in' && (
-          <button className="main" disabled={status.state === 'working'} onClick={() => sync.now()}>Sync now</button>
+          <button className="main" disabled={status.state === 'working'} onClick={() => sync.now()}><RefreshCw />Sync now</button>
         )}
+        {on && status.state !== 'elsewhere' && <button className="lined" onClick={() => setStopping(true)}><LogOut />Stop syncing…</button>}
+        {extra}
       </div>
-    </Dialog>
+      {stopping && (
+        <ConfirmDialog title="Stop syncing on this device?" action="Stop syncing" onClose={() => setStopping(false)}
+          onDone={() => void sync.disconnect().catch((error) => setProblem(say(error)))}>
+          Your notes stay on this device and in Google Drive. What you write here no longer reaches your other devices.
+          {status.missing.size > 0 && ` ${count(status.missing.size)} not downloaded to this device yet.`}
+        </ConfirmDialog>
+      )}
+    </div>
   );
 }
 
