@@ -1,12 +1,16 @@
 import { drawInk, drawPaper } from '../ink/draw.ts';
 import { inkOnDark } from '../ink/shade.ts';
 import { joinBoxes, type Box } from '../ink/geometry.ts';
-import { plainText, type PageDoc } from '../pages/page-doc.ts';
+import { textLines } from '../pages/outline.ts';
+import type { PageDoc, TextBox } from '../pages/page-doc.ts';
 import { gapOf, isCanvas } from '../pages/paper.ts';
 import type { Page } from '../pages/note-doc.ts';
 import { drawPictures } from './pictures.ts';
 
-const TEXT = '18px "Atkinson Hyperlegible Next Variable", sans-serif';
+const FACE = '"Atkinson Hyperlegible Next Variable", sans-serif';
+const INDENT = 26;
+/** Plain text first, then headings 1 to 3, as on the page. */
+const SIZES = [18, 27, 21, 18];
 
 /** Draw a small picture of a page. `behind` draws the PDF page, if there is one. PDF pages are never dark. */
 export function drawPage(
@@ -38,23 +42,50 @@ export function drawPage(
   drawPictures(ctx, pictures, images);
   drawInk(ctx, strokes, area, dark);
   ctx.globalCompositeOperation = 'source-over';
-  ctx.fillStyle = dark ? inkOnDark('#1b2a4a') : '#1b2a4a';
-  ctx.font = TEXT;
+  const ink = dark ? inkOnDark('#1b2a4a') : '#1b2a4a';
   const line = gapOf(page.paper);
-  for (const box of doc?.boxes() ?? []) {
-    let y = box.y + line * 0.7;
-    for (const paragraph of plainText(box.body).split('\n')) {
-      let row = '';
-      for (const word of paragraph.split(' ')) {
-        if (row && ctx.measureText(`${row} ${word}`).width > box.w) {
-          ctx.fillText(row, box.x, y);
-          y += line;
-          row = word;
-        } else row = row ? `${row} ${word}` : word;
-      }
-      ctx.fillText(row, box.x, y);
-      y += line;
+  for (const box of doc?.boxes() ?? []) drawText(ctx, box, line, ink);
+}
+
+/** Typed text as it looks from far away: headings stand out, and lists and tables have their shape. */
+function drawText(ctx: CanvasRenderingContext2D, box: TextBox, line: number, ink: string): void {
+  ctx.fillStyle = ink;
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 1.5;
+  let top = box.y;
+  for (const { text, heading, depth, mark, cells } of textLines(box.body)) {
+    const size = SIZES[heading] ?? SIZES[0]!;
+    ctx.font = `${heading ? 700 : 400} ${size}px ${FACE}`;
+    const base = top + line * 0.7;
+    if (cells) {
+      const w = box.w / cells.length;
+      cells.forEach((cell, i) => {
+        ctx.strokeRect(box.x + i * w, top, w, line);
+        ctx.fillText(cell, box.x + i * w + 8, base, w - 16);
+      });
+      top += line;
+      continue;
     }
+    const x = box.x + depth * INDENT;
+    if (mark === 'bullet') {
+      ctx.beginPath();
+      ctx.arc(x - 12, base - size * 0.3, 3, 0, 7);
+      ctx.fill();
+    } else if (mark) {
+      ctx.strokeRect(x - 22, base - size * 0.75, 14, 14);
+      if (mark === 'done') ctx.fillRect(x - 22, base - size * 0.75, 14, 14);
+    }
+    let row = '';
+    let y = base;
+    for (const word of text.split(' ')) {
+      if (row && ctx.measureText(`${row} ${word}`).width > box.w - depth * INDENT) {
+        ctx.fillText(row, x, y);
+        y += line;
+        row = word;
+      } else row = row ? `${row} ${word}` : word;
+    }
+    ctx.fillText(row, x, y);
+    top = y + line * 0.3;
   }
 }
 
