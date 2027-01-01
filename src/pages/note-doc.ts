@@ -17,7 +17,7 @@ export interface PageInfo {
 }
 export type Page = PageInfo & { id: string };
 
-export const DEFAULT_PAPER: Paper = { style: 'ruled', color: 'white', gap: 'medium' };
+export const DEFAULT_PAPER: Paper = { style: 'blank', color: 'white', gap: 'medium' };
 
 /** The list of pages in a note or PDF. What is on them is in a PageDoc each. */
 export class NoteDoc extends SavedDoc {
