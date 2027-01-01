@@ -276,7 +276,7 @@ dialog::backdrop { background: var(--scrim); animation: appear var(--move); }
   display: flex;
   flex-direction: column;
   min-height: 0;
-  padding: max(22px, env(safe-area-inset-top)) 12px max(14px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  padding: calc(22px + env(safe-area-inset-top)) 12px max(14px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
   background: var(--side);
 }
 .brand { display: block; margin: 0 6px 20px; border-radius: 8px; }
@@ -284,6 +284,7 @@ dialog::backdrop { background: var(--scrim); animation: appear var(--move); }
 :root:not([data-theme='dark']) .on-dark, [data-theme='dark'] .on-light { display: none !important; }
 .search-button { justify-content: flex-start; margin: 0 4px 14px; padding: 0 12px; border: 1px solid var(--line); background: var(--card); color: var(--quiet); }
 .search-button .key { margin-left: auto; }
+@media (hover: none) { .search-button .key { display: none; } }
 .tree-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 0 0 12px; color: var(--quiet); }
 .tree-head h2 { font-family: inherit; font-size: .84rem; font-weight: 600; }
 .sidebar nav { flex: 1; min-height: 0; overflow-y: auto; margin: 0 -12px; padding: 0 12px; scrollbar-width: thin; }
@@ -297,8 +298,9 @@ dialog::backdrop { background: var(--scrim); animation: appear var(--move); }
 .spine { width: 12px; height: 18px; border-radius: 2px 4px 4px 2px; flex: none; background: linear-gradient(to right, rgb(0 0 0 / .24) 4px, transparent 0) var(--c); }
 .tree ul { padding-left: 20px; }
 .sidebar-foot { padding-top: 10px; }
+.sidebar-foot .row { white-space: nowrap; }
 
-.content { overflow-y: auto; padding: max(30px, env(safe-area-inset-top)) max(40px, env(safe-area-inset-right)) max(40px, env(safe-area-inset-bottom)) 40px; }
+.content { overflow-y: auto; padding: calc(30px + env(safe-area-inset-top)) max(40px, env(safe-area-inset-right)) max(40px, env(safe-area-inset-bottom)) 40px; }
 .content-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-bottom: 28px; }
 .content-head nav { display: flex; flex-wrap: wrap; width: 100%; margin-bottom: -6px; color: var(--quiet); }
 .content-head nav a { display: inline-flex; align-items: center; min-height: 32px; }
@@ -408,10 +410,10 @@ mark { background: var(--mark); color: var(--text); border-radius: 3px; }
 
 .at-settings .content { padding: 0; overflow: hidden; }
 .settings { display: grid; grid-template-columns: 244px minmax(0, 1fr); height: 100%; }
-.settings-list { padding: max(30px, env(safe-area-inset-top)) 12px 20px 28px; overflow-y: auto; }
+.settings-list { padding: calc(30px + env(safe-area-inset-top)) 12px 20px 28px; overflow-y: auto; }
 .settings-list h1 { margin: 0 0 22px 12px; font-size: 2rem; }
 .settings-list nav { display: grid; gap: 2px; }
-.settings-page { overflow-y: auto; padding: max(34px, env(safe-area-inset-top)) max(40px, env(safe-area-inset-right)) max(48px, env(safe-area-inset-bottom)) 36px; }
+.settings-page { overflow-y: auto; padding: calc(34px + env(safe-area-inset-top)) max(40px, env(safe-area-inset-right)) max(48px, env(safe-area-inset-bottom)) 36px; }
 .settings-page > * { max-width: 760px; }
 .section-name { display: none; }
 .settings-page h2 { margin: 34px 0 6px; }
@@ -794,7 +796,12 @@ progress::-webkit-progress-value { background: var(--accent); }
   .add-pen { width: 32px !important; }
   .split { margin: 0 5px; }
   .content { padding-left: 28px; padding-right: 28px; }
+  .content-head h1 { font-size: 1.7rem; }
   .latest { grid-template-columns: 1fr; gap: 28px; }
+  .recent a { align-items: flex-start; }
+  .themes { gap: 12px; }
+  .theme-name { padding: 0 10px; font-size: .9rem; white-space: normal; text-align: left; line-height: 1.2; }
+  .theme-name svg { display: none; }
   .recent ul { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
   .settings { grid-template-columns: 210px minmax(0, 1fr); }
   .settings-list { padding-left: 16px; }
@@ -807,6 +814,7 @@ progress::-webkit-progress-value { background: var(--accent); }
   .title-words > .note { display: none; }
   .page-now { display: inline-flex; justify-self: start; min-height: 20px; height: 20px; padding: 0 8px; border-radius: 6px; color: var(--quiet); font-size: .84rem; font-variant-numeric: tabular-nums; }
   .corner { display: none; }
+  .text-bar { top: calc(var(--bar) + env(safe-area-inset-top) + 8px); }
   /* The dock is at the bottom, so the pens stand point up. */
   .tray {
     position: fixed;
@@ -844,7 +852,7 @@ progress::-webkit-progress-value { background: var(--accent); }
   .sidebar { padding-left: 18px; padding-right: 18px; background: var(--bg); }
   .search-button .key { display: none; }
   .branch a, .branch .caret { min-height: 52px; }
-  .content { padding: max(16px, env(safe-area-inset-top)) 20px 96px; }
+  .content { padding: calc(14px + env(safe-area-inset-top)) 20px 96px; }
   .content-head { margin-bottom: 20px; }
   .content-head h1, .settings-list h1 { font-size: 1.7rem; }
   .content-head nav { display: none; }
@@ -887,16 +895,14 @@ progress::-webkit-progress-value { background: var(--accent); }
 
   .settings { grid-template-columns: 1fr; }
   .settings:not(.in-section) .settings-page, .settings.in-section .settings-list { display: none; }
-  .settings-list { padding: max(16px, env(safe-area-inset-top)) 12px 20px; }
+  .settings-list { padding: calc(14px + env(safe-area-inset-top)) 12px 20px; }
   .settings-list .row { min-height: 54px; }
   .settings-list .row[aria-current] { background: none; font-weight: 400; }
-  .settings-page { padding: max(10px, env(safe-area-inset-top)) 20px 32px; }
+  .settings-page { padding: calc(10px + env(safe-area-inset-top)) 20px 32px; }
   .section-name { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; font-size: 1.5rem; }
   .settings-page h2 { font-size: 1.25rem; }
   .themes { gap: 10px; }
   .theme-picture { height: 84px; }
-  .theme-name { padding: 0 10px; font-size: .9rem; }
-  .theme-name svg { width: 17px; }
   .segments { flex: 1 1 auto; }
 
   .palette { margin: 0; width: 100vw; max-width: none; height: 100dvh; max-height: none; border-radius: 0; padding-top: env(safe-area-inset-top); }
