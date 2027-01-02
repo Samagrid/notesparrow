@@ -11,6 +11,7 @@ export type Sort = 'changed' | 'name' | 'created';
 
 /** Choices kept on this device. */
 export interface Settings {
+  version: number;
   theme: Theme;
   accent: Accent;
   /** In dark mode, show the pages dark too. */
@@ -34,6 +35,7 @@ export interface Settings {
 
 const KEY = 'notesparrow.settings';
 const DEFAULTS: Settings = {
+  version: 2,
   theme: 'device',
   accent: 'sparrow',
   darkPaper: true,
@@ -62,7 +64,10 @@ let settings = load();
 
 function load(): Settings {
   try {
-    return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') };
+    const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Settings>;
+    // Ruled paper used to be the default, and was saved without being chosen.
+    if (!saved.version && saved.paper?.style === 'ruled') delete saved.paper;
+    return { ...DEFAULTS, ...saved, version: DEFAULTS.version };
   } catch {
     return DEFAULTS;
   }
